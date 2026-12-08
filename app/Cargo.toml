@@ -1,0 +1,42 @@
+[package]
+name = "fls-app"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[features]
+default = ["nucleo_u545"]
+pico2w = ["fls-boards/pico2w", "dep:embassy-rp"]
+nucleo_u545 = ["fls-boards/nucleo_u545", "dep:embassy-stm32", "cortex-m/critical-section-single-core"]
+esp32s3 = ["fls-boards/esp32s3", "dep:esp-hal", "dep:esp-rtos", "dep:esp-bootloader-esp-idf"]
+wifi = ["fls-boards/wifi", "dep:embedded-alloc"]
+
+[dependencies]
+defmt = { workspace = true }
+embassy-executor = { workspace = true }
+embassy-futures = { workspace = true }
+embassy-time = { workspace = true }
+embassy-sync = { workspace = true }
+static_cell = { workspace = true }
+
+fls-boards = { path = "../boards" }
+fls-actors = { path = "../actors" }
+embedded-alloc = { version = "0.7", optional = true }
+
+# Board HALs — explicit features so time driver and chip selection propagate.
+embassy-stm32 = { workspace = true, optional = true, features = ["stm32u545re"] }
+embassy-rp = { workspace = true, optional = true }
+esp-hal = { workspace = true, optional = true }
+esp-rtos = { workspace = true, optional = true }
+esp-bootloader-esp-idf = { workspace = true, optional = true }
+
+[target.'cfg(target_arch = "arm")'.dependencies]
+defmt-rtt = { workspace = true }
+panic-probe = { workspace = true }
+cortex-m = { workspace = true }
+cortex-m-rt = { workspace = true }
+embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-thread", "defmt"] }
+
+[target.'cfg(target_arch = "xtensa")'.dependencies]
+esp-println = { version = "0.18", features = ["esp32s3", "defmt-espflash"] }
+esp-backtrace = { version = "0.20", features = ["esp32s3", "panic-handler", "defmt"] }

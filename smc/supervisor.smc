@@ -1,0 +1,26 @@
+// Supervisor HSM — top-level policy machine
+// Cancel (ButtonPressed) caught by operational for all children.
+// BatteryLow tears down to low_power from any operational state.
+
+initial;
+Idle, LowPower, Fault;
+
+initial => Idle;
+
+operational {
+  Running : entry/ on_enter_running;
+
+  Running => Fault : sample [value > 4000];
+  Running => Fault : sample_error [faults >= 5];
+}
+
+Idle        : entry/ on_enter_idle;
+LowPower    : entry/ on_enter_low_power;
+Fault       : entry/ on_enter_fault;
+
+Idle        => operational.Running : button_pressed;
+operational => Idle                : button_pressed;
+operational => LowPower            : battery_low;
+LowPower    => operational.Running : charger_attached;
+LowPower    => operational.Running : button_pressed;
+Fault       => Idle                : button_pressed;

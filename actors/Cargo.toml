@@ -1,0 +1,12 @@
+[package]
+name = "fls-actors"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[features]
+default = []
+embassy = []
+
+[dependencies]
+statig = { workspace = true }

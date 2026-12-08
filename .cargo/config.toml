@@ -1,0 +1,53 @@
+# Multi-board cargo configuration.
+#
+# RP2350 (Pico 2 W) and STM32U545 (Nucleo) share the target triple
+# `thumbv8m.main-none-eabihf`, so runners are selected via cargo aliases
+# that override the `--chip` flag. The ESP32-S3 uses a different target.
+#
+# Usage (from the workspace root):
+#   cargo run-pico   # flash + run on Pico 2 W
+#   cargo run-u5     # flash + run on Nucleo-U545RE
+#   cargo +esp run-esp # flash + run on ESP32-S3 (requires espup toolchain)
+#   cargo build-pico / build-u5 / cargo +esp build-esp   # build only
+
+# ─── Target: ARM Cortex-M33 (RP2350 + STM32U545) ───────────────
+[target."thumbv8m.main-none-eabihf"]
+# Default runner (override via aliases below); defaults to Pico 2 W:
+# uses probe-rs when an SWD probe is attached, otherwise falls back to picotool/BOOTSEL.
+runner = "scripts/pico2w-runner.sh"
+# Linker flags are in app/build.rs — keeping them in one place avoids conflicts.
+
+# ─── Target: Xtensa LX7 (ESP32-S3) ─────────────────────────────
+[target.xtensa-esp32s3-none-elf]
+runner = "espflash flash --monitor --log-format defmt"
+rustflags = [
+    "-C", "link-arg=-nostartfiles",
+    "-C", "link-arg=-Tlinkall.x",
+    "-C", "link-arg=-Tdefmt.x",
+    "-C", "link-arg=-Wl,--no-warn-rwx-segments",
+]
+
+# ─── Build defaults ────────────────────────────────────────────
+[build]
+# No default target — aliases select it per-board.
+# If you only use one board, set it here for plain `cargo build`:
+# target = "thumbv8m.main-none-eabihf"
+
+[env]
+DEFMT_LOG = "info"
+
+# ─── Board aliases (the runner-collision solution) ─────────────
+[alias]
+# Flash + run on Raspberry Pi Pico 2 W (RP2350) — probe-rs if SWD probe attached, else picotool/BOOTSEL
+run-pico = ["run", "--release", "--target", "thumbv8m.main-none-eabihf", "--no-default-features", "--features", "pico2w"]
+
+# Flash + run on ST Nucleo-U545RE (STM32U545)
+run-u5 = ["run", "--release", "--target", "thumbv8m.main-none-eabihf", "--no-default-features", "--features", "nucleo_u545", "--config", "target.\"thumbv8m.main-none-eabihf\".runner=\"probe-rs run --chip STM32U545RETxQ\""]
+
+# Flash + run on ESP32-S3 (requires espup + xtensa toolchain)
+run-esp = "run --release --target xtensa-esp32s3-none-elf --no-default-features --features esp32s3 -Z build-std=core"
+
+# Build only (no flashing)
+build-pico = "build --release --target thumbv8m.main-none-eabihf --no-default-features --features pico2w"
+build-u5 = "build --release --target thumbv8m.main-none-eabihf --no-default-features --features nucleo_u545"
+build-esp = "build --release --target xtensa-esp32s3-none-elf --no-default-features --features esp32s3 -Z build-std=core"

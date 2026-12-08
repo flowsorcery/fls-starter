@@ -1,0 +1,28 @@
+[package]
+name = "fls-boards"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[features]
+default = []
+pico2w = ["dep:embassy-rp", "dep:embassy-usb", "dep:embassy-futures", "dep:static_cell"]
+nucleo_u545 = ["dep:embassy-stm32", "dep:embassy-usb", "dep:embassy-futures", "dep:static_cell"]
+esp32s3 = ["dep:esp-hal", "dep:esp-rtos", "dep:esp-bootloader-esp-idf", "dep:embassy-futures", "dep:embedded-io-async"]
+wifi = ["dep:edgelink-w61"]
+
+[dependencies]
+defmt = { workspace = true }
+embassy-executor = { workspace = true }
+embassy-futures = { workspace = true, optional = true }
+embassy-usb = { workspace = true, optional = true }
+embedded-io-async = { workspace = true, optional = true }
+static_cell = { workspace = true, optional = true }
+edgelink-w61 = { path = "../crates/w61", optional = true }
+
+# Board HALs (optional, activated by features):
+embassy-stm32 = { workspace = true, optional = true, features = ["stm32u545re"] }
+embassy-rp = { workspace = true, optional = true }
+esp-hal = { workspace = true, optional = true }
+esp-rtos = { workspace = true, optional = true }
+esp-bootloader-esp-idf = { workspace = true, optional = true }

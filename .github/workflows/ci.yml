@@ -1,0 +1,24 @@
+name: fls-starter CI
+
+on:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  host-and-arm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+          targets: thumbv8m.main-none-eabihf
+      - uses: Swatinem/rust-cache@v2
+      - name: Host unit tests (Layer 4 actors + W61 driver)
+        run: cargo test -p fls-actors -p edgelink-w61 --locked
+      - name: Check ARM Cortex-M33 builds (Pico 2 W & Nucleo-U545RE)
+        run: |
+          cargo check -p fls-app --target thumbv8m.main-none-eabihf --no-default-features --features pico2w
+          cargo check -p fls-app --target thumbv8m.main-none-eabihf --no-default-features --features nucleo_u545
