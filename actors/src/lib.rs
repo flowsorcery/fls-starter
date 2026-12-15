@@ -176,4 +176,259 @@ mod tests {
         assert_eq!(actor.handle(AppEvent::Heartbeat), None);
         assert_eq!(actor.state_name(), "ActiveOn");
     }
+
+    #[derive(Debug, PartialEq)]
+    enum JsonVal {
+        Null,
+        Bool(bool),
+        Num(String),
+        Str(String),
+        Arr(Vec<JsonVal>),
+        Obj(Vec<(String, JsonVal)>),
+    }
+
+    impl JsonVal {
+        fn get(&self, key: &str) -> Option<&JsonVal> {
+            match self {
+                Self::Obj(entries) => entries.iter().find(|(k, _)| k == key).map(|(_, v)| v),
+                _ => None,
+            }
+        }
+
+        fn as_str(&self) -> Option<&str> {
+            match self {
+                Self::Str(s) => Some(s.as_str()),
+                _ => None,
+            }
+        }
+
+        fn as_arr(&self) -> Option<&[JsonVal]> {
+            match self {
+                Self::Arr(items) => Some(items.as_slice()),
+                _ => None,
+            }
+        }
+    }
+
+    struct JsonParser<'a> {
+        bytes: &'a [u8],
+        pos: usize,
+    }
+
+    impl<'a> JsonParser<'a> {
+        fn parse(src: &'a str) -> Result<JsonVal, String> {
+            let mut p = Self {
+                bytes: src.as_bytes(),
+                pos: 0,
+            };
+            let val = p.parse_value()?;
+            p.skip_ws();
+            if p.pos != p.bytes.len() {
+                return Err(format!("trailing bytes at offset {}", p.pos));
+            }
+            Ok(val)
+        }
+
+        fn skip_ws(&mut self) {
+            while self.pos < self.bytes.len() && self.bytes[self.pos].is_ascii_whitespace() {
+                self.pos += 1;
+            }
+        }
+
+        fn peek(&mut self) -> Option<u8> {
+            self.skip_ws();
+            self.bytes.get(self.pos).copied()
+        }
+
+        fn expect(&mut self, expected: u8) -> Result<(), String> {
+            self.skip_ws();
+            match self.bytes.get(self.pos).copied() {
+                Some(b) if b == expected => {
+                    self.pos += 1;
+                    Ok(())
+                }
+                other => Err(format!("expected {:?}, got {:?}", expected as char, other)),
+            }
+        }
+
+        fn parse_value(&mut self) -> Result<JsonVal, String> {
+            match self.peek() {
+                Some(b'{') => self.parse_obj(),
+                Some(b'[') => self.parse_arr(),
+                Some(b'"') => self.parse_str().map(JsonVal::Str),
+                Some(b't') => self.consume_lit(b"true").map(|()| JsonVal::Bool(true)),
+                Some(b'f') => self.consume_lit(b"false").map(|()| JsonVal::Bool(false)),
+                Some(b'n') => self.consume_lit(b"null").map(|()| JsonVal::Null),
+                Some(b) if b == b'-' || b.is_ascii_digit() => self.parse_num(),
+                other => Err(format!("unexpected token at {}: {:?}", self.pos, other)),
+            }
+        }
+
+        fn consume_lit(&mut self, lit: &[u8]) -> Result<(), String> {
+            self.skip_ws();
+            if self.bytes[self.pos..].starts_with(lit) {
+                self.pos += lit.len();
+                Ok(())
+            } else {
+                Err(format!("invalid literal at {}", self.pos))
+            }
+        }
+
+        fn parse_str(&mut self) -> Result<String, String> {
+            self.expect(b'"')?;
+            let mut out = String::new();
+            while self.pos < self.bytes.len() {
+                let b = self.bytes[self.pos];
+                self.pos += 1;
+                if b == b'"' {
+                    return Ok(out);
+                }
+                if b == b'\\' {
+                    let esc = *self.bytes.get(self.pos).ok_or("unterminated escape")?;
+                    self.pos += 1;
+                    out.push(match esc {
+                        b'"' => '"',
+                        b'\\' => '\\',
+                        b'/' => '/',
+                        b'n' => '\n',
+                        b'r' => '\r',
+                        b't' => '\t',
+                        other => other as char,
+                    });
+                } else {
+                    out.push(b as char);
+                }
+            }
+            Err("unterminated string".to_string())
+        }
+
+        fn parse_num(&mut self) -> Result<JsonVal, String> {
+            self.skip_ws();
+            let start = self.pos;
+            while self.pos < self.bytes.len() {
+                let b = self.bytes[self.pos];
+                if b.is_ascii_digit() || matches!(b, b'-' | b'+' | b'.' | b'e' | b'E') {
+                    self.pos += 1;
+                } else {
+                    break;
+                }
+            }
+            let raw = std::str::from_utf8(&self.bytes[start..self.pos])
+                .map_err(|e| e.to_string())?
+                .to_string();
+            Ok(JsonVal::Num(raw))
+        }
+
+        fn parse_arr(&mut self) -> Result<JsonVal, String> {
+            self.expect(b'[')?;
+            let mut items = Vec::new();
+            if self.peek() == Some(b']') {
+                self.pos += 1;
+                return Ok(JsonVal::Arr(items));
+            }
+            loop {
+                items.push(self.parse_value()?);
+                match self.peek() {
+                    Some(b',') => self.pos += 1,
+                    Some(b']') => {
+                        self.pos += 1;
+                        return Ok(JsonVal::Arr(items));
+                    }
+                    other => return Err(format!("expected ',' or ']', got {:?}", other)),
+                }
+            }
+        }
+
+        fn parse_obj(&mut self) -> Result<JsonVal, String> {
+            self.expect(b'{')?;
+            let mut entries = Vec::new();
+            if self.peek() == Some(b'}') {
+                self.pos += 1;
+                return Ok(JsonVal::Obj(entries));
+            }
+            loop {
+                let key = self.parse_str()?;
+                self.expect(b':')?;
+                let val = self.parse_value()?;
+                entries.push((key, val));
+                match self.peek() {
+                    Some(b',') => self.pos += 1,
+                    Some(b'}') => {
+                        self.pos += 1;
+                        return Ok(JsonVal::Obj(entries));
+                    }
+                    other => return Err(format!("expected ',' or '}}', got {:?}", other)),
+                }
+            }
+        }
+    }
+
+    fn net_endpoints<'a>(root: &'a JsonVal, net_name: &str) -> Vec<&'a str> {
+        let nets = root.get("nets").and_then(JsonVal::as_arr).expect("nets array");
+        let net = nets
+            .iter()
+            .find(|n| n.get("name").and_then(JsonVal::as_str) == Some(net_name))
+            .unwrap_or_else(|| panic!("missing net {net_name}"));
+        net.get("endpoints")
+            .and_then(JsonVal::as_arr)
+            .expect("endpoints array")
+            .iter()
+            .map(|e| e.as_str().expect("string endpoint"))
+            .collect()
+    }
+
+    fn part_binding<'a>(root: &'a JsonVal, designator: &str, part_pin: &str) -> &'a str {
+        let parts = root.get("parts").and_then(JsonVal::as_arr).expect("parts array");
+        let part = parts
+            .iter()
+            .find(|p| p.get("designator").and_then(JsonVal::as_str) == Some(designator))
+            .unwrap_or_else(|| panic!("missing part {designator}"));
+        let bindings = part
+            .get("bindings")
+            .and_then(JsonVal::as_arr)
+            .expect("bindings array");
+        bindings
+            .iter()
+            .find(|b| b.get("part_pin").and_then(JsonVal::as_str) == Some(part_pin))
+            .and_then(|b| b.get("mcu_signal"))
+            .and_then(JsonVal::as_str)
+            .unwrap_or_else(|| panic!("missing binding {designator}-{part_pin}"))
+    }
+
+    #[test]
+    fn test_default_board_flsboard_json_led_resistor_netlist_valid() {
+        let raw = include_str!("../../board.flsboard.json");
+        let root = JsonParser::parse(raw).expect("valid board.flsboard.json");
+
+        assert_eq!(
+            root.get("board_slug").and_then(JsonVal::as_str),
+            Some(generated_pins::BOARD_SLUG)
+        );
+        assert_eq!(
+            root.get("revision").and_then(JsonVal::as_str),
+            Some(generated_pins::BOARD_REV)
+        );
+        assert_eq!(
+            root.get("mcu_family").and_then(JsonVal::as_str),
+            Some(generated_pins::MCU_FAMILY)
+        );
+
+        // LED1 must be wired in series through R1 (never directly to IO4).
+        assert_eq!(part_binding(&root, "R1", "1"), "IO4");
+        assert_eq!(part_binding(&root, "R1", "2"), "NET_LED1_ANODE");
+        assert_eq!(part_binding(&root, "LED1", "A"), "NET_LED1_ANODE");
+        assert_eq!(part_binding(&root, "LED1", "K"), "GND");
+
+        let drv = net_endpoints(&root, "NET_LED1_DRV");
+        assert!(drv.contains(&"U1-IO4"), "NET_LED1_DRV missing U1-IO4: {drv:?}");
+        assert!(drv.contains(&"R1-1"), "NET_LED1_DRV missing R1-1: {drv:?}");
+        assert!(!drv.contains(&"LED1-A"), "LED1-A must not bypass R1: {drv:?}");
+
+        let anode = net_endpoints(&root, "NET_LED1_ANODE");
+        assert!(anode.contains(&"R1-2"), "NET_LED1_ANODE missing R1-2: {anode:?}");
+        assert!(anode.contains(&"LED1-A"), "NET_LED1_ANODE missing LED1-A: {anode:?}");
+
+        let gnd = net_endpoints(&root, "GND");
+        assert!(gnd.contains(&"LED1-K"), "GND missing LED1-K: {gnd:?}");
+    }
 }

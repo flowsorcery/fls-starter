@@ -16,7 +16,7 @@
       "lcsc_id": "C2286",
       "assembly_mode": "SmtBasic",
       "bindings": [
-        { "part_pin": "A", "mcu_signal": "IO4", "role": "GpioOut" },
+        { "part_pin": "A", "mcu_signal": "NET_LED1_ANODE", "role": "Passive" },
         { "part_pin": "K", "mcu_signal": "GND", "role": "Power" }
       ]
     },
@@ -29,7 +29,7 @@
       "value_ohms": 1000,
       "bindings": [
         { "part_pin": "1", "mcu_signal": "IO4", "role": "Passive" },
-        { "part_pin": "2", "mcu_signal": "NET_LED1_DRV", "role": "Passive" }
+        { "part_pin": "2", "mcu_signal": "NET_LED1_ANODE", "role": "Passive" }
       ]
     },
     {
@@ -61,6 +61,7 @@
     { "name": "I2C0_SCL", "endpoints": ["U1-IO9", "J1-4"] },
     { "name": "I2C0_SDA", "endpoints": ["U1-IO8", "J1-3"] },
     { "name": "NET_BTN1", "endpoints": ["U1-IO5", "SW1-1"] },
+    { "name": "NET_LED1_ANODE", "endpoints": ["R1-2", "LED1-A"] },
     { "name": "NET_LED1_DRV", "endpoints": ["U1-IO4", "R1-1"] }
   ],
   "easyeda": {
