@@ -4,7 +4,7 @@ members = ["boards", "actors", "app", "crates/w61"]
 default-members = ["app"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 
 [workspace.dependencies]
 critical-section = "1.2"

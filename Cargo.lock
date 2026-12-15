@@ -527,7 +527,7 @@ dependencies = [
 
 [[package]]
 name = "edgelink-w61"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "critical-section",
  "edgelink-w61",
@@ -1391,14 +1391,14 @@ checksum = "5905ec755cc8386d7928353e4d356d2be3e89e81e5ca01fe630a1ca4d08dc175"
 
 [[package]]
 name = "fls-actors"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "statig",
 ]
 
 [[package]]
 name = "fls-app"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cortex-m",
  "cortex-m-rt",
@@ -1424,7 +1424,7 @@ dependencies = [
 
 [[package]]
 name = "fls-boards"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "defmt 1.2.0",
  "edgelink-w61",
