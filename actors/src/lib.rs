@@ -36,7 +36,10 @@ pub mod indicator {
     include!(concat!(env!("OUT_DIR"), "/indicator.rs"));
 }
 
+// flowctl:hsm-modules
+
 pub use messages::{
     indicator_action_to_command, route_supervisor_action, status_name, supervisor_status_code,
     AppEvent, SupervisorDriver, WorkerCommand,
 };
+// flowctl:hsm-exports

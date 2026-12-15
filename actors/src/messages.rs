@@ -150,3 +150,5 @@ impl SupervisorDriver {
         }
     }
 }
+
+// flowctl:hsm-messages

@@ -62,6 +62,7 @@ static SUPERVISOR_EVENTS: StaticCell<Channel<CriticalSectionRawMutex, AppEvent, 
     StaticCell::new();
 static INDICATOR_EVENTS: StaticCell<Channel<CriticalSectionRawMutex, indicator::HsmEvent, 8>> =
     StaticCell::new();
+// flowctl:hsm-channels
 static LED_CMD: StaticCell<Channel<CriticalSectionRawMutex, WorkerCommand, 8>> = StaticCell::new();
 
 static STATUS: AtomicU8 = AtomicU8::new(0);
@@ -184,6 +185,8 @@ async fn indicator_task(
     }
 }
 
+// flowctl:hsm-tasks
+
 // ─────────────────────────────────────────────────────────────────
 // Layer 2: Worker tasks (sole owners of hardware peripherals)
 // ─────────────────────────────────────────────────────────────────
@@ -281,6 +284,7 @@ async fn main(spawner: Spawner) {
             indicator_task(indicator_events.receiver(), led_cmd.sender())
                 .expect("spawn indicator_task"),
         );
+    // flowctl:hsm-spawns
     spawner.spawn(heartbeat_task(supervisor_events.sender()).expect("spawn heartbeat_task"));
     spawner.spawn(
         button_task(supervisor_events.sender(), peripherals.button).expect("spawn button_task"),
