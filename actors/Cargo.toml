@@ -1,0 +1,15 @@
+[package]
+name = "fls-actors"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[features]
+default = []
+embassy = []
+
+[dependencies]
+statig = { workspace = true }
+
+[dev-dependencies]
+fls-boards = { path = "../boards", default-features = false, features = ["virtual"] }

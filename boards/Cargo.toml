@@ -1,0 +1,22 @@
+[package]
+name = "fls-boards"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[features]
+default = ["virtual"]
+virtual = []
+esp32s3 = ["dep:defmt", "dep:embassy-executor", "dep:esp-hal", "dep:esp-rtos", "dep:esp-bootloader-esp-idf", "dep:embassy-futures", "dep:embedded-io-async"]
+custom_family = ["dep:embassy-executor"]
+
+[dependencies]
+defmt = { workspace = true, optional = true }
+embassy-executor = { workspace = true, optional = true }
+embassy-futures = { workspace = true, optional = true }
+embedded-io-async = { workspace = true, optional = true }
+
+# Board HALs (optional, activated by features):
+esp-hal = { workspace = true, optional = true }
+esp-rtos = { workspace = true, optional = true }
+esp-bootloader-esp-idf = { workspace = true, optional = true }

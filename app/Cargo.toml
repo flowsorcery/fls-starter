@@ -1,0 +1,28 @@
+[package]
+name = "fls-app"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[features]
+default = ["esp32s3"]
+esp32s3 = ["fls-boards/esp32s3", "dep:esp-hal", "dep:esp-rtos", "dep:esp-bootloader-esp-idf"]
+custom_family = ["fls-boards/custom_family"]
+
+[dependencies]
+defmt = { workspace = true }
+embassy-executor = { workspace = true }
+embassy-time = { workspace = true }
+embassy-sync = { workspace = true }
+static_cell = { workspace = true }
+
+fls-boards = { path = "../boards", default-features = false }
+fls-actors = { path = "../actors" }
+
+esp-hal = { workspace = true, optional = true }
+esp-rtos = { workspace = true, optional = true }
+esp-bootloader-esp-idf = { workspace = true, optional = true }
+
+[target.'cfg(target_arch = "xtensa")'.dependencies]
+esp-println = { version = "0.18", features = ["esp32s3", "defmt-espflash"] }
+esp-backtrace = { version = "0.20", features = ["esp32s3", "panic-handler", "defmt"] }

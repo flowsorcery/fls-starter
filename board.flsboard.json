@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "board_slug": "esp32s3-devkit-template",
+  "revision": "r1",
+  "parent_revision": null,
+  "display_name": "ESP32-S3 Starter Extended Template",
+  "locked": false,
+  "mcu_family": "esp32s3",
+  "core_template": "esp32s3-wroom1-usbc-v1",
+  "form_factor": "compact-50x40",
+  "parts": [
+    {
+      "logical_part_id": "led1",
+      "designator": "LED1",
+      "kind": "led",
+      "lcsc_id": "C2286",
+      "assembly_mode": "SmtBasic",
+      "bindings": [
+        { "part_pin": "A", "mcu_signal": "IO4", "role": "GpioOut" },
+        { "part_pin": "K", "mcu_signal": "GND", "role": "Power" }
+      ]
+    },
+    {
+      "logical_part_id": "led1_r1",
+      "designator": "R1",
+      "kind": "resistor",
+      "lcsc_id": "C21190",
+      "assembly_mode": "SmtBasic",
+      "value_ohms": 1000,
+      "bindings": [
+        { "part_pin": "1", "mcu_signal": "IO4", "role": "Passive" },
+        { "part_pin": "2", "mcu_signal": "NET_LED1_DRV", "role": "Passive" }
+      ]
+    },
+    {
+      "logical_part_id": "button1",
+      "designator": "SW1",
+      "kind": "button",
+      "lcsc_id": "C318884",
+      "assembly_mode": "SmtBasic",
+      "bindings": [
+        { "part_pin": "1", "mcu_signal": "IO5", "role": "GpioIn" },
+        { "part_pin": "3", "mcu_signal": "GND", "role": "Power" }
+      ]
+    },
+    {
+      "logical_part_id": "i2c0_header",
+      "designator": "J1",
+      "kind": "qwiic_header",
+      "lcsc_id": null,
+      "assembly_mode": "HeaderDnp",
+      "bindings": [
+        { "part_pin": "3", "mcu_signal": "IO8", "role": "I2cSda" },
+        { "part_pin": "4", "mcu_signal": "IO9", "role": "I2cScl" }
+      ]
+    }
+  ],
+  "nets": [
+    { "name": "3V3", "endpoints": ["U1-3V3", "J1-2"] },
+    { "name": "GND", "endpoints": ["U1-GND", "LED1-K", "SW1-3", "J1-1"] },
+    { "name": "I2C0_SCL", "endpoints": ["U1-IO9", "J1-4"] },
+    { "name": "I2C0_SDA", "endpoints": ["U1-IO8", "J1-3"] },
+    { "name": "NET_BTN1", "endpoints": ["U1-IO5", "SW1-1"] },
+    { "name": "NET_LED1_DRV", "endpoints": ["U1-IO4", "R1-1"] }
+  ],
+  "easyeda": {
+    "project_name": "esp32s3-devkit-template-r1",
+    "eprj3_rel_path": null,
+    "netlist_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "drc_sch_passed": false,
+    "drc_pcb_passed": false,
+    "last_generated_at": null,
+    "last_synced_at": null,
+    "jlcpcb_quote_url": null
+  },
+  "bom_summary": {
+    "total_parts": 4,
+    "basic_count": 3,
+    "extended_unique_count": 0,
+    "dnp_count": 1,
+    "estimated_feeder_fee_usd": 0.0
+  }
+}
