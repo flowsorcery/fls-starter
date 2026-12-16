@@ -64,11 +64,12 @@
     { "name": "NET_LED1_ANODE", "endpoints": ["R1-2", "LED1-A"] },
     { "name": "NET_LED1_DRV", "endpoints": ["U1-IO4", "R1-1"] }
   ],
-  "easyeda": {
+  "eda": {
+    "backend": "KiCad10",
     "project_name": "esp32s3-devkit-template-r1",
-    "eprj3_rel_path": null,
+    "project_rel_path": null,
     "netlist_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-    "drc_sch_passed": false,
+    "erc_passed": false,
     "drc_pcb_passed": false,
     "last_generated_at": null,
     "last_synced_at": null,
