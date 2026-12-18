@@ -1,0 +1,34 @@
+// Indicator HSM — turns system mode transitions into LED signaling patterns.
+// Superstate `Signaling` owns mode switches for all children (Rule S5).
+// Blink intervals are modeled as states with `after` durations (Rule R1).
+
+initial;
+
+Signaling {
+  initial => IdleOff;
+  IdleOff : entry/ led_off;
+  Solid   : entry/ led_on;
+
+  SlowBlink {
+    initial => SlowOn;
+    SlowOn  : entry/ led_on;
+    SlowOff : entry/ led_off;
+    SlowOn  => SlowOff : after 500ms;
+    SlowOff => SlowOn  : after 500ms;
+  }
+
+  FastBlink {
+    initial => FastOn;
+    FastOn  : entry/ led_on;
+    FastOff : entry/ led_off;
+    FastOn  => FastOff : after 150ms;
+    FastOff => FastOn  : after 150ms;
+  }
+}
+
+initial => Signaling.IdleOff;
+
+Signaling => Signaling.IdleOff          : system_idle;
+Signaling => Signaling.Solid            : system_running;
+Signaling => Signaling.SlowBlink.SlowOn : system_low_power;
+Signaling => Signaling.FastBlink.FastOn : system_fault;

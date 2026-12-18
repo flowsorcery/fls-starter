@@ -1,0 +1,7 @@
+# Toolchain — ARM target (Pico 2 W + Nucleo).
+# ESP32-S3 requires `espup` + the Xtensa toolchain; see README.
+
+[toolchain]
+channel = "stable"
+components = ["rust-src", "rustfmt"]
+targets = ["thumbv8m.main-none-eabihf"]
