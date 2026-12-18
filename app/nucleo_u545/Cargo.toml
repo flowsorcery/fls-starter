@@ -1,0 +1,40 @@
+[package]
+name = "fls-starter-2-nucleo_u545"
+version = "0.2.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+fls-actors = { path = "../../actors" }
+fls-boards = { path = "../../boards", features = ["nucleo-prod"] }
+cortex-m = { version = "0.7", features = ["critical-section-single-core"] }
+cortex-m-rt = "0.7"
+defmt = "1"
+defmt-rtt = "1"
+edgelink-w61 = { path = "../../crates/w61", optional = true }
+embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-thread", "defmt"] }
+embassy-futures = "0.1"
+embassy-stm32 = { version = "0.6", features = ["defmt", "stm32u545re", "time-driver-any", "memory-x"] }
+embassy-sync = { version = "0.8", features = ["defmt"] }
+embassy-time = { version = "0.5", features = ["defmt", "defmt-timestamp-uptime", "tick-hz-1_000_000", "generic-queue-16"] }
+embassy-usb = { version = "0.6", default-features = false, features = ["defmt"] }
+embedded-alloc = { version = "0.7.0", default-features = false, features = ["tlsf"] }
+embedded-io-async = "0.7"
+panic-probe = "1"
+rust-mqtt = { version = "0.6", default-features = false, features = ["v5", "bump", "defmt"] }
+static_cell = "2"
+
+[features]
+default = []
+wifi = ["dep:edgelink-w61", "fls-boards/nucleo-wifi"]
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+debug = 2
+
+[patch.crates-io]
+proc-macro-error2 = { path = "../../vendor/proc-macro-error2" }

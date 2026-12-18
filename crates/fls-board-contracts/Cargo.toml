@@ -1,0 +1,11 @@
+[package]
+name = "fls-board-contracts"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Host-testable #![no_std] flash partition map, crash forensics, UID, and framing contracts for FlowSorcery Volume 2"
+
+[dependencies]
+cobs = { version = "0.3", default-features = false }
+crc32fast = { version = "1", default-features = false }
+heapless = { version = "0.8", default-features = false }

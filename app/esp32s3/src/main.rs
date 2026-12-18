@@ -1,0 +1,1092 @@
+//! Chapter 12: Device Shadows and Offline-First Convergence — ESP32-S3-DevKitC-1.
+//!
+//! Runs `ShadowAgentHost` (`smc/shadow.smct`, static `statig`) inside the bounded
+//! `esp-alloc` heap initialized by `fls_boards::full::init_full_with_creds`:
+//! - Layer 2 `storage_worker` exclusively owns `KvStorage` (`sequential-storage`,
+//!   keys `KV_KEY_SHADOW_STATE = 20` and `KV_KEY_SHADOW_REFUSED = 21`) — never
+//!   blocking `supervisor_task` or `mqtt_task`
+//! - Layer 2 `wifi_task` + `mqtt_task` register a real MQTT v5 `WillOptions` LWT
+//!   (`{"online":false,"uid":"..."}`, `retain = true`), immediately publish retained
+//!   birth (`{"online":true,"uid":"..."}`), subscribe to `/shadow/desired` + `/cmd`,
+//!   and publish `/shadow/reported`, `/telemetry`, and `/cmd/ack`
+//! - Layer 3 `supervisor_task` reconciles shadows, breaks retained bad-revision
+//!   loops via persistent `RefusedMemo`, deduplicates commands via `CommandDedupRing<16>`,
+//!   buffers offline samples in `OfflineRing<16>` with FIFO drain, and feeds `TIMG0` MWDT
+//! - USB-Serial-JTAG `fls2> ` console with 64-byte ZLP flush and `offline`/`online`
+//!   bench overrides so single-board readers can prove every invariant locally
+//!
+//! All pins, clocks, `esp-radio` WiFi, I2C, flash partitions, eFuse UID,
+//! USB-Serial-JTAG, and `TIMG0` MWDT live in `fls-boards`.
+
+#![no_std]
+#![no_main]
+
+use fls_actors::{
+    decode_leaf_code, format_cmd_ack_json, format_cmd_line, format_drain_line,
+    format_reconcile_line, format_status_line, format_telemetry_json, parse_cli_cmd,
+    parse_cmd_payload, parse_desired_payload, BufferedSample, CliCmd, CliParseError, CmdOutcome,
+    DesiredShadow, DeviceCmd, ReconcileOutcome, RefusedMemo, ShadowAction, ShadowAgentHost,
+    ShadowDocument, ShadowStateRecord, ShadowTopics, StatusSnapshot, DEFAULT_BATTERY_MV,
+    DEFAULT_CADENCE_MS, DEFAULT_SETPOINT_MC, DEFAULT_TEMP_MC, KV_KEY_SHADOW_REFUSED,
+    KV_KEY_SHADOW_STATE, MAX_CADENCE_MS, MIN_CADENCE_MS,
+};
+use fls_boards::{full as bsp, storage, uid::ChipUid};
+use core::net::Ipv4Addr;
+use core::num::NonZero;
+use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU8, Ordering};
+use defmt::{info, warn};
+use embassy_executor::Spawner;
+use embassy_futures::select::{select, select3, Either, Either3};
+use embassy_net::dns::DnsQueryType;
+use embassy_net::tcp::TcpSocket;
+use embassy_net::{IpEndpoint, Runner as NetRunner, Stack};
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::channel::{Channel, Receiver, Sender};
+use embassy_sync::signal::Signal;
+use embassy_time::{with_timeout, Duration, Instant, Ticker, Timer};
+use embedded_io_async::{Read, Write};
+use esp_backtrace as _;
+use esp_hal as _;
+use esp_println as _;
+use esp_radio::wifi::{Interface as WifiInterface, WifiController};
+use rust_mqtt::buffer::BumpBuffer;
+use rust_mqtt::client::event::{Event as MqttEvent, Publish as MqttPublish};
+use rust_mqtt::client::options::{
+    ConnectOptions, PublicationOptions, SubscriptionOptions, TopicReference, WillOptions,
+};
+use rust_mqtt::client::Client;
+use rust_mqtt::config::KeepAlive;
+use rust_mqtt::types::{MqttBinary, MqttString, TopicFilter, TopicName};
+use rust_mqtt::Bytes;
+use static_cell::StaticCell;
+
+esp_bootloader_esp_idf::esp_app_desc!();
+
+const WIFI_SSID: &str = match option_env!("FLS_WIFI_SSID") {
+    Some(v) => v,
+    None => "fls-bench",
+};
+const WIFI_PASS: &str = match option_env!("FLS_WIFI_PASS") {
+    Some(v) => v,
+    None => "fls-bench-pass",
+};
+const BROKER_HOST: &str = match option_env!("FLS_BROKER_HOST") {
+    Some(v) => v,
+    None => "192.168.1.10",
+};
+const BROKER_PORT: u16 = 1883;
+const SITE_ID: &str = match option_env!("FLS_SITE_ID") {
+    Some(v) => v,
+    None => "bench",
+};
+const NODE_CLASS: &str = "esp32s3";
+
+const BME280_ADDR: u8 = 0x76;
+const BME280_REG_ID: u8 = 0xD0;
+const BME280_REG_TEMP_MSB: u8 = 0xFA;
+
+#[repr(align(16))]
+struct AlignedKvBuf([u8; 64]);
+
+#[derive(Clone, Copy)]
+enum LedOp {
+    Set(bool),
+    Toggle,
+}
+
+#[derive(Clone, Copy)]
+struct BootStorageReport {
+    state: Option<ShadowStateRecord>,
+    refused: Option<RefusedMemo>,
+}
+
+#[derive(Clone, Copy)]
+enum StorageCmd {
+    PersistState(ShadowStateRecord),
+    PersistRefused(Option<RefusedMemo>),
+}
+
+#[derive(Clone, Copy)]
+enum MqttOutbound {
+    Birth,
+    Reported {
+        doc: ShadowDocument,
+        refused: Option<RefusedMemo>,
+    },
+    Telemetry {
+        sample: BufferedSample,
+        drained: bool,
+    },
+    CmdAck {
+        cmd_id: u64,
+        op: DeviceCmd,
+        outcome: CmdOutcome,
+    },
+}
+
+#[derive(Clone, Copy)]
+enum AppEvent {
+    StorageLoaded(BootStorageReport),
+    SampleTick,
+    MqttLinkConnected,
+    MqttLinkLost,
+    BenchOnline,
+    BenchOffline,
+    ToggleBenchLink,
+    DesiredReceived(DesiredShadow),
+    CmdReceived { id: u64, op: DeviceCmd },
+    ClearRefused,
+}
+
+#[derive(Clone, Copy)]
+enum TapEntry {
+    Transition {
+        event: &'static str,
+        leaf_code: u8,
+    },
+    Reconcile {
+        outcome: ReconcileOutcome,
+        doc: ShadowDocument,
+    },
+    Cmd {
+        cmd_id: u64,
+        op: DeviceCmd,
+        outcome: CmdOutcome,
+    },
+    Drained {
+        sample: BufferedSample,
+        remaining: u8,
+    },
+    Notice(&'static str),
+}
+
+type AppTx = Sender<'static, CriticalSectionRawMutex, AppEvent, 16>;
+type AppRx = Receiver<'static, CriticalSectionRawMutex, AppEvent, 16>;
+type TapTx = Sender<'static, CriticalSectionRawMutex, TapEntry, 16>;
+type TapRx = Receiver<'static, CriticalSectionRawMutex, TapEntry, 16>;
+type StorageTx = Sender<'static, CriticalSectionRawMutex, StorageCmd, 8>;
+type StorageRx = Receiver<'static, CriticalSectionRawMutex, StorageCmd, 8>;
+
+// Rule M4/M5: CriticalSectionRawMutex — required on dual-core Xtensa ESP32-S3.
+static APP_CELL: StaticCell<Channel<CriticalSectionRawMutex, AppEvent, 16>> = StaticCell::new();
+static TAP_CELL: StaticCell<Channel<CriticalSectionRawMutex, TapEntry, 16>> = StaticCell::new();
+static STORAGE_CELL: StaticCell<Channel<CriticalSectionRawMutex, StorageCmd, 8>> =
+    StaticCell::new();
+static TOPICS_CELL: StaticCell<ShadowTopics> = StaticCell::new();
+
+static LED_CH: Channel<CriticalSectionRawMutex, LedOp, 8> = Channel::new();
+static MQTT_OUT_CH: Channel<CriticalSectionRawMutex, MqttOutbound, 8> = Channel::new();
+static WDT_PROGRESS: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+static STORAGE_READY: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+
+static LIVE_TEMP_MC: AtomicI32 = AtomicI32::new(DEFAULT_TEMP_MC);
+static LEAF_CODE: AtomicU8 = AtomicU8::new(1);
+static SHADOW_REVN: AtomicU32 = AtomicU32::new(0);
+static SETPOINT_MC: AtomicI32 = AtomicI32::new(DEFAULT_SETPOINT_MC);
+static CADENCE_MS: AtomicU32 = AtomicU32::new(DEFAULT_CADENCE_MS);
+static REFUSED_REVN: AtomicU32 = AtomicU32::new(0);
+static RING_DEPTH: AtomicU8 = AtomicU8::new(0);
+static RING_EVICTED: AtomicU32 = AtomicU32::new(0);
+static CMD_APPLIED: AtomicU32 = AtomicU32::new(0);
+static CMD_DEDUP: AtomicU32 = AtomicU32::new(0);
+static MQTT_CONNECTED: AtomicBool = AtomicBool::new(false);
+static SIM_OFFLINE: AtomicBool = AtomicBool::new(false);
+
+fn sync_atomics(host: &ShadowAgentHost) {
+    let doc = host.reported();
+    LEAF_CODE.store(host.current_leaf_code(), Ordering::Relaxed);
+    SHADOW_REVN.store(doc.revn, Ordering::Relaxed);
+    SETPOINT_MC.store(doc.config.setpoint_mc, Ordering::Relaxed);
+    CADENCE_MS.store(doc.config.cadence_ms, Ordering::Relaxed);
+    REFUSED_REVN.store(host.refused_memo().map_or(0, |m| m.revn), Ordering::Relaxed);
+    RING_DEPTH.store(host.ring().len() as u8, Ordering::Relaxed);
+    RING_EVICTED.store(host.ring().evicted(), Ordering::Relaxed);
+    CMD_APPLIED.store(host.dedup().applied_count(), Ordering::Relaxed);
+    CMD_DEDUP.store(host.dedup().dedup_hits(), Ordering::Relaxed);
+}
+
+#[embassy_executor::task]
+async fn net_task(mut runner: NetRunner<'static, WifiInterface>) -> ! {
+    runner.run().await
+}
+
+#[embassy_executor::task]
+async fn wifi_task(mut controller: WifiController<'static>, stack: Stack<'static>) {
+    loop {
+        info!("[wifi] joining ssid={}", WIFI_SSID);
+        while controller.connect_async().await.is_err() {
+            Timer::after_secs(3).await;
+        }
+        stack.wait_config_up().await;
+        info!("[wifi] link up");
+        let _ = controller.wait_for_disconnect_async().await;
+        warn!("[wifi] link lost, rejoining");
+    }
+}
+
+/// Layer 2 dedicated flash storage worker owning `KvStorage`.
+///
+/// Persists `ShadowStateRecord` (`KV_KEY_SHADOW_STATE = 20`) and `RefusedMemo`
+/// (`KV_KEY_SHADOW_REFUSED = 21`) asynchronously so ESP32-S3 NOR flash writes
+/// never stall `supervisor_task` or drop `mqtt_task`.
+#[embassy_executor::task]
+async fn storage_worker(
+    kv_flash: storage::KvFlash,
+    flash_map: storage::FlashPartitionMap,
+    storage_rx: StorageRx,
+    app_tx: AppTx,
+) {
+    flash_map
+        .assert_layout()
+        .expect("valid esp32s3 flash partition map");
+    let mut kv_store: storage::KvStorage = storage::make_kv_storage(kv_flash, &flash_map);
+    let mut kv_buf = AlignedKvBuf([0u8; 64]);
+
+    let state = kv_store
+        .fetch_item::<&[u8]>(&mut kv_buf.0, &KV_KEY_SHADOW_STATE)
+        .await
+        .ok()
+        .flatten()
+        .and_then(ShadowStateRecord::decode);
+
+    let refused = kv_store
+        .fetch_item::<&[u8]>(&mut kv_buf.0, &KV_KEY_SHADOW_REFUSED)
+        .await
+        .ok()
+        .flatten()
+        .and_then(RefusedMemo::decode);
+
+    let _ = app_tx.try_send(AppEvent::StorageLoaded(BootStorageReport {
+        state,
+        refused,
+    }));
+
+    loop {
+        match storage_rx.receive().await {
+            StorageCmd::PersistState(rec) => {
+                let wire = rec.encode();
+                let slice: &[u8] = &wire;
+                if kv_store
+                    .store_item(&mut kv_buf.0, &KV_KEY_SHADOW_STATE, &slice)
+                    .await
+                    .is_err()
+                {
+                    warn!("[storage] KV persist shadow state revn={} failed", rec.revn);
+                } else {
+                    info!("[storage] KV persisted shadow state revn={}", rec.revn);
+                }
+            }
+            StorageCmd::PersistRefused(opt_memo) => {
+                let wire = match opt_memo {
+                    Some(memo) => memo.encode(),
+                    None => [0u8; RefusedMemo::WIRE_LEN],
+                };
+                let slice: &[u8] = &wire;
+                if kv_store
+                    .store_item(&mut kv_buf.0, &KV_KEY_SHADOW_REFUSED, &slice)
+                    .await
+                    .is_err()
+                {
+                    warn!("[storage] KV persist refused_memo failed");
+                } else {
+                    info!(
+                        "[storage] KV persisted refused_memo={}",
+                        opt_memo.map_or(0, |m| m.revn)
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn handle_mqtt_publish(p: &MqttPublish<'_, 0, 1>, topics: &ShadowTopics, app_tx: &AppTx) {
+    let Some(topic) = p.topic.name().map(|t| t.as_ref().as_ref()) else {
+        return;
+    };
+    if topic == topics.shadow_desired.as_str() {
+        match parse_desired_payload(p.message.as_bytes()) {
+            Ok(desired) => {
+                let _ = app_tx.try_send(AppEvent::DesiredReceived(desired));
+            }
+            Err(_) => {
+                warn!("[mqtt] ignored malformed /shadow/desired payload");
+            }
+        }
+    } else if topic == topics.cmd.as_str() {
+        match parse_cmd_payload(p.message.as_bytes()) {
+            Ok((id, op)) => {
+                let _ = app_tx.try_send(AppEvent::CmdReceived { id, op });
+            }
+            Err(_) => {
+                warn!("[mqtt] ignored malformed /cmd payload");
+            }
+        }
+    }
+}
+
+async fn subscribe_topic<'c, 'b, T>(
+    client: &mut Client<'c, 'b, T, BumpBuffer<'b>, 1, 1, 1, 0, 1, 0, 0>,
+    filter: &str,
+    topics: &ShadowTopics,
+    app_tx: &AppTx,
+) -> bool
+where
+    T: embedded_io_async::Read + embedded_io_async::Write,
+{
+    let Ok(ms) = MqttString::try_from(filter) else {
+        return false;
+    };
+    let tf = TopicFilter::new_unchecked(ms);
+    if client
+        .subscribe(tf, &SubscriptionOptions::new())
+        .await
+        .is_err()
+    {
+        return false;
+    }
+    loop {
+        let step = match client.poll().await {
+            Ok(MqttEvent::Suback(_)) => Some(true),
+            Ok(MqttEvent::Publish(p)) => {
+                handle_mqtt_publish(&p, topics, app_tx);
+                None
+            }
+            Ok(_) => None,
+            Err(_) => Some(false),
+        };
+        // SAFETY: The `MqttEvent` returned by `client.poll()` has been dropped and `Client`
+        // stores no references into `BumpBuffer`, so resetting reclaims the arena safely.
+        unsafe {
+            client.buffer_mut().reset();
+        }
+        if let Some(done) = step {
+            return done;
+        }
+    }
+}
+
+async fn publish_retained_birth<'c, 'b, T>(
+    client: &mut Client<'c, 'b, T, BumpBuffer<'b>, 1, 1, 1, 0, 1, 0, 0>,
+    topics: &ShadowTopics,
+) -> Result<(), ()>
+where
+    T: embedded_io_async::Read + embedded_io_async::Write,
+{
+    let tn = TopicName::new_unchecked(MqttString::try_from(topics.lwt.topic()).map_err(|_| ())?);
+    let opts = PublicationOptions::new(TopicReference::Name(tn)).retain();
+    client
+        .publish(&opts, Bytes::from(topics.lwt.online_payload()))
+        .await
+        .map(|_| ())
+        .map_err(|_| ())
+}
+
+async fn publish_outbound<'c, 'b, T>(
+    client: &mut Client<'c, 'b, T, BumpBuffer<'b>, 1, 1, 1, 0, 1, 0, 0>,
+    topics: &ShadowTopics,
+    uid_hex: &str,
+    msg: MqttOutbound,
+) -> Result<(), ()>
+where
+    T: embedded_io_async::Read + embedded_io_async::Write,
+{
+    match msg {
+        MqttOutbound::Birth => publish_retained_birth(client, topics).await,
+        MqttOutbound::Reported { doc, refused } => {
+            let mut payload = [0u8; 384];
+            let n = doc.format_reported_json_with_refused(refused, &mut payload);
+            let tn = TopicName::new_unchecked(
+                MqttString::try_from(topics.shadow_reported.as_str()).map_err(|_| ())?,
+            );
+            let opts = PublicationOptions::new(TopicReference::Name(tn)).retain();
+            client
+                .publish(&opts, Bytes::from(&payload[..n]))
+                .await
+                .map(|_| ())
+                .map_err(|_| ())
+        }
+        MqttOutbound::Telemetry { sample, drained } => {
+            let mut payload = [0u8; 192];
+            let n = format_telemetry_json(uid_hex, &sample, drained, &mut payload);
+            let tn = TopicName::new_unchecked(
+                MqttString::try_from(topics.telemetry.as_str()).map_err(|_| ())?,
+            );
+            let opts = PublicationOptions::new(TopicReference::Name(tn));
+            client
+                .publish(&opts, Bytes::from(&payload[..n]))
+                .await
+                .map(|_| ())
+                .map_err(|_| ())
+        }
+        MqttOutbound::CmdAck {
+            cmd_id,
+            op,
+            outcome,
+        } => {
+            let mut payload = [0u8; 160];
+            let n = format_cmd_ack_json(uid_hex, cmd_id, op, outcome, &mut payload);
+            let tn = TopicName::new_unchecked(
+                MqttString::try_from(topics.cmd_ack.as_str()).map_err(|_| ())?,
+            );
+            let opts = PublicationOptions::new(TopicReference::Name(tn));
+            client
+                .publish(&opts, Bytes::from(&payload[..n]))
+                .await
+                .map(|_| ())
+                .map_err(|_| ())
+        }
+    }
+}
+
+async fn resolve_broker(stack: Stack<'static>) -> Option<IpEndpoint> {
+    if let Ok(ip) = BROKER_HOST.parse::<Ipv4Addr>() {
+        return Some(IpEndpoint::new(ip.into(), BROKER_PORT));
+    }
+    stack
+        .dns_query(BROKER_HOST, DnsQueryType::A)
+        .await
+        .ok()
+        .and_then(|addrs| addrs.first().map(|ip| IpEndpoint::new(*ip, BROKER_PORT)))
+}
+
+#[embassy_executor::task]
+async fn mqtt_task(
+    stack: Stack<'static>,
+    topics: &'static ShadowTopics,
+    uid: ChipUid,
+    app_tx: AppTx,
+) {
+    let uid_hex = uid.to_hex();
+    STORAGE_READY.wait().await;
+    loop {
+        if !stack.is_link_up() || stack.config_v4().is_none() {
+            if MQTT_CONNECTED.swap(false, Ordering::AcqRel) {
+                let _ = app_tx.try_send(AppEvent::MqttLinkLost);
+            }
+            Timer::after_millis(500).await;
+            continue;
+        }
+        let Some(endpoint) = resolve_broker(stack).await else {
+            Timer::after_secs(2).await;
+            continue;
+        };
+
+        let mut rx_buf = [0u8; 2048];
+        let mut tx_buf = [0u8; 1024];
+        let mut sock = TcpSocket::new(stack, &mut rx_buf, &mut tx_buf);
+        sock.set_timeout(Some(Duration::from_secs(15)));
+        if sock.connect(endpoint).await.is_err() {
+            Timer::after_secs(2).await;
+            continue;
+        }
+
+        let mut bump_storage = [0u8; 2048];
+        let mut bump = BumpBuffer::new(&mut bump_storage);
+        let mut client = Client::<'_, '_, _, _, 1, 1, 1, 0, 1, 0, 0>::new(&mut bump);
+
+        let keep_alive = KeepAlive::Seconds(NonZero::new(30).expect("non-zero keepalive"));
+        let Ok(will_topic_str) = MqttString::try_from(topics.lwt.topic()) else {
+            Timer::after_secs(5).await;
+            continue;
+        };
+        let Ok(will_msg) = MqttBinary::from_slice(topics.lwt.offline_payload()) else {
+            Timer::after_secs(5).await;
+            continue;
+        };
+        let will = WillOptions::new(TopicName::new_unchecked(will_topic_str), will_msg).retain();
+        let conn_opts = ConnectOptions::new()
+            .clean_start()
+            .keep_alive(keep_alive)
+            .will(will);
+        let cid = MqttString::try_from(topics.client_id.as_str()).ok();
+        if client.connect(sock, &conn_opts, cid).await.is_err() {
+            Timer::after_secs(2).await;
+            continue;
+        }
+        // SAFETY: `connect()` has returned and holds no borrowed slices from `BumpBuffer`.
+        unsafe {
+            client.buffer_mut().reset();
+        }
+
+        if publish_retained_birth(&mut client, topics).await.is_err() {
+            Timer::after_secs(2).await;
+            continue;
+        }
+        if !subscribe_topic(&mut client, topics.shadow_desired.as_str(), topics, &app_tx).await {
+            Timer::after_secs(2).await;
+            continue;
+        }
+        if !subscribe_topic(&mut client, topics.cmd.as_str(), topics, &app_tx).await {
+            Timer::after_secs(2).await;
+            continue;
+        }
+
+        MQTT_CONNECTED.store(true, Ordering::Release);
+        let _ = app_tx.try_send(AppEvent::MqttLinkConnected);
+        info!(
+            "[mqtt] online with retained LWT+birth {}",
+            topics.lwt.topic()
+        );
+
+        let mut keepalive = Ticker::every(Duration::from_secs(20));
+        loop {
+            match select3(
+                client.poll_header(),
+                MQTT_OUT_CH.receive(),
+                keepalive.next(),
+            )
+            .await
+            {
+                Either3::First(Ok(hdr)) => {
+                    let ok = match client.poll_body(hdr).await {
+                        Ok(MqttEvent::Publish(p)) => {
+                            handle_mqtt_publish(&p, topics, &app_tx);
+                            true
+                        }
+                        Ok(_) => true,
+                        Err(_) => false,
+                    };
+                    // SAFETY: The `MqttEvent` returned by `poll_body()` has been dropped and
+                    // `Client` stores no references into `BumpBuffer`.
+                    unsafe {
+                        client.buffer_mut().reset();
+                    }
+                    if !ok {
+                        break;
+                    }
+                }
+                Either3::First(Err(_)) => break,
+                Either3::Second(out) => {
+                    if publish_outbound(&mut client, topics, uid_hex.as_str(), out)
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+                Either3::Third(()) => {
+                    if client.ping().await.is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+
+        MQTT_CONNECTED.store(false, Ordering::Release);
+        let _ = app_tx.try_send(AppEvent::MqttLinkLost);
+        warn!("[mqtt] session closed, reconnecting");
+        Timer::after_secs(2).await;
+    }
+}
+
+fn apply_actions(host: &mut ShadowAgentHost, storage_tx: &StorageTx) {
+    let actions = host.take_actions();
+    for action in actions {
+        match action {
+            ShadowAction::LedOff => {
+                let _ = LED_CH.try_send(LedOp::Set(false));
+            }
+            ShadowAction::LedOn => {
+                let _ = LED_CH.try_send(LedOp::Set(true));
+            }
+            ShadowAction::LedToggle => {
+                let _ = LED_CH.try_send(LedOp::Toggle);
+            }
+            ShadowAction::PublishBirth => {
+                if MQTT_CONNECTED.load(Ordering::Acquire) {
+                    let _ = MQTT_OUT_CH.try_send(MqttOutbound::Birth);
+                }
+            }
+            ShadowAction::PublishReported => {
+                if MQTT_CONNECTED.load(Ordering::Acquire) {
+                    let _ = MQTT_OUT_CH.try_send(MqttOutbound::Reported {
+                        doc: *host.reported(),
+                        refused: host.refused_memo(),
+                    });
+                }
+            }
+            ShadowAction::RecordRefused => {
+                let _ = storage_tx.try_send(StorageCmd::PersistRefused(host.refused_memo()));
+            }
+        }
+    }
+}
+
+#[embassy_executor::task]
+async fn supervisor_task(app_rx: AppRx, storage_tx: StorageTx, tap_tx: TapTx) {
+    let boot_report = loop {
+        match select(app_rx.receive(), Timer::after_secs(1)).await {
+            Either::First(AppEvent::StorageLoaded(rep)) => break rep,
+            Either::First(_) | Either::Second(()) => {
+                WDT_PROGRESS.signal(());
+            }
+        }
+    };
+
+    let mut host = ShadowAgentHost::new(boot_report.state, boot_report.refused, 1);
+    apply_actions(&mut host, &storage_tx);
+    sync_atomics(&host);
+    info!(
+        "[sup] shadow ready revn={} refused={}",
+        host.reported().revn,
+        host.refused_memo().map_or(0, |m| m.revn)
+    );
+    STORAGE_READY.signal(());
+    WDT_PROGRESS.signal(());
+
+    let mut mqtt_live = MQTT_CONNECTED.load(Ordering::Acquire);
+    let mut bench_online = false;
+    let mut drain_tick = Ticker::every(Duration::from_millis(150));
+
+    loop {
+        match select(app_rx.receive(), drain_tick.next()).await {
+            Either::First(ev) => {
+                let prev_leaf = host.current_leaf_code();
+                let mut ev_label: Option<&'static str> = None;
+
+                match ev {
+                    AppEvent::StorageLoaded(_) => {}
+                    AppEvent::SampleTick => {
+                        let temp_mc = LIVE_TEMP_MC.load(Ordering::Relaxed);
+                        let uptime_s = Instant::now().as_secs() as u32;
+                        if let Some(sample) = host.on_sample(temp_mc, DEFAULT_BATTERY_MV, uptime_s)
+                        {
+                            if MQTT_CONNECTED.load(Ordering::Acquire) {
+                                let _ = MQTT_OUT_CH.try_send(MqttOutbound::Telemetry {
+                                    sample,
+                                    drained: false,
+                                });
+                            }
+                        }
+                        ev_label = Some("sample_recorded");
+                    }
+                    AppEvent::MqttLinkConnected => {
+                        mqtt_live = true;
+                        if !SIM_OFFLINE.load(Ordering::Acquire) && !host.is_online() {
+                            host.on_link_connected();
+                            ev_label = Some("link_connected");
+                        }
+                    }
+                    AppEvent::MqttLinkLost => {
+                        mqtt_live = false;
+                        if !bench_online && host.is_online() {
+                            host.on_link_lost();
+                            ev_label = Some("link_lost");
+                        }
+                    }
+                    AppEvent::BenchOnline => {
+                        SIM_OFFLINE.store(false, Ordering::Release);
+                        bench_online = !mqtt_live;
+                        if !host.is_online() {
+                            host.on_link_connected();
+                            ev_label = Some("link_connected");
+                        } else {
+                            let _ = tap_tx.try_send(TapEntry::Notice("already online"));
+                        }
+                    }
+                    AppEvent::BenchOffline => {
+                        SIM_OFFLINE.store(true, Ordering::Release);
+                        bench_online = false;
+                        if host.is_online() {
+                            host.on_link_lost();
+                            ev_label = Some("link_lost");
+                        } else {
+                            let _ = tap_tx.try_send(TapEntry::Notice("already offline"));
+                        }
+                    }
+                    AppEvent::ToggleBenchLink => {
+                        if host.is_online() {
+                            SIM_OFFLINE.store(true, Ordering::Release);
+                            bench_online = false;
+                            host.on_link_lost();
+                            ev_label = Some("link_lost");
+                        } else {
+                            SIM_OFFLINE.store(false, Ordering::Release);
+                            bench_online = !mqtt_live;
+                            host.on_link_connected();
+                            ev_label = Some("link_connected");
+                        }
+                    }
+                    AppEvent::DesiredReceived(desired) => {
+                        let had_refused = host.refused_memo().is_some();
+                        let outcome = host.on_desired(&desired);
+                        match outcome {
+                            ReconcileOutcome::Applied(_) => {
+                                let _ = storage_tx
+                                    .try_send(StorageCmd::PersistState(host.to_state_record()));
+                                if had_refused && host.refused_memo().is_none() {
+                                    let _ = storage_tx.try_send(StorageCmd::PersistRefused(None));
+                                }
+                            }
+                            ReconcileOutcome::Refused { .. } => {
+                                if !host.is_online() {
+                                    let _ = storage_tx
+                                        .try_send(StorageCmd::PersistRefused(host.refused_memo()));
+                                }
+                            }
+                            ReconcileOutcome::AlreadyConverged
+                            | ReconcileOutcome::AlreadyRefused(_) => {}
+                        }
+                        let _ = tap_tx.try_send(TapEntry::Reconcile {
+                            outcome,
+                            doc: *host.reported(),
+                        });
+                        ev_label = Some("desired_received");
+                    }
+                    AppEvent::CmdReceived { id, op } => {
+                        let outcome = host.on_command(id, op);
+                        if MQTT_CONNECTED.load(Ordering::Acquire) {
+                            let _ = MQTT_OUT_CH.try_send(MqttOutbound::CmdAck {
+                                cmd_id: id,
+                                op,
+                                outcome,
+                            });
+                        }
+                        let _ = tap_tx.try_send(TapEntry::Cmd {
+                            cmd_id: id,
+                            op,
+                            outcome,
+                        });
+                    }
+                    AppEvent::ClearRefused => {
+                        host.clear_refused();
+                        let _ = storage_tx.try_send(StorageCmd::PersistRefused(None));
+                        let _ = tap_tx.try_send(TapEntry::Notice("cleared refused memo"));
+                    }
+                }
+
+                apply_actions(&mut host, &storage_tx);
+                sync_atomics(&host);
+                let next_leaf = host.current_leaf_code();
+                if let Some(event) = ev_label {
+                    if next_leaf != prev_leaf {
+                        let _ = tap_tx.try_send(TapEntry::Transition {
+                            event,
+                            leaf_code: next_leaf,
+                        });
+                    }
+                }
+                WDT_PROGRESS.signal(());
+            }
+            Either::Second(()) => {
+                if host.is_online() && !host.ring().is_empty() {
+                    let prev_leaf = host.current_leaf_code();
+                    if let Some(sample) = host.drain_one() {
+                        if MQTT_CONNECTED.load(Ordering::Acquire) {
+                            let _ = MQTT_OUT_CH.try_send(MqttOutbound::Telemetry {
+                                sample,
+                                drained: true,
+                            });
+                        }
+                        let _ = tap_tx.try_send(TapEntry::Drained {
+                            sample,
+                            remaining: host.ring().len() as u8,
+                        });
+                        apply_actions(&mut host, &storage_tx);
+                        sync_atomics(&host);
+                        let next_leaf = host.current_leaf_code();
+                        if next_leaf != prev_leaf {
+                            let _ = tap_tx.try_send(TapEntry::Transition {
+                                event: "drain_completed",
+                                leaf_code: next_leaf,
+                            });
+                        }
+                    }
+                }
+                WDT_PROGRESS.signal(());
+            }
+        }
+    }
+}
+
+#[embassy_executor::task]
+async fn sensor_task(mut i2c: bsp::SensorI2c, app_tx: AppTx) {
+    Timer::after_millis(100).await;
+    let mut id = [0u8; 1];
+    let hw_present = matches!(
+        with_timeout(
+            Duration::from_millis(250),
+            i2c.write_read_async(BME280_ADDR, &[BME280_REG_ID], &mut id),
+        )
+        .await,
+        Ok(Ok(())) if id[0] == 0x60
+    );
+    info!("[sensor] BME280 probe hw_present={}", hw_present);
+
+    loop {
+        let cadence = CADENCE_MS
+            .load(Ordering::Relaxed)
+            .clamp(MIN_CADENCE_MS, MAX_CADENCE_MS);
+        Timer::after_millis(u64::from(cadence)).await;
+        if hw_present {
+            let mut raw = [0u8; 3];
+            match with_timeout(
+                Duration::from_millis(250),
+                i2c.write_read_async(BME280_ADDR, &[BME280_REG_TEMP_MSB], &mut raw),
+            )
+            .await
+            {
+                Ok(Ok(())) => {
+                    let adc =
+                        ((raw[0] as i32) << 12) | ((raw[1] as i32) << 4) | ((raw[2] as i32) >> 4);
+                    let t_mc = 20_000 + (adc & 0x1FFF);
+                    LIVE_TEMP_MC.store(t_mc, Ordering::Relaxed);
+                }
+                _ => {
+                    warn!("[sensor] BME280 read timeout");
+                }
+            }
+        }
+        let _ = app_tx.try_send(AppEvent::SampleTick);
+    }
+}
+
+#[embassy_executor::task]
+async fn button_task(mut button: bsp::ButtonInput, app_tx: AppTx) {
+    loop {
+        button.wait_for_falling_edge().await;
+        loop {
+            let quiet = Timer::after(Duration::from_millis(20));
+            match select(quiet, button.wait_for_any_edge()).await {
+                Either::First(_) => break,
+                Either::Second(_) => continue,
+            }
+        }
+        if button.is_high() {
+            continue;
+        }
+        match select(
+            Timer::after(Duration::from_millis(800)),
+            button.wait_for_rising_edge(),
+        )
+        .await
+        {
+            Either::First(_) => {
+                let _ = app_tx.try_send(AppEvent::ToggleBenchLink);
+                button.wait_for_rising_edge().await;
+            }
+            Either::Second(_) => {
+                let _ = app_tx.try_send(AppEvent::SampleTick);
+            }
+        }
+    }
+}
+
+#[embassy_executor::task]
+async fn led_worker(mut led: bsp::LedOutput) {
+    loop {
+        match LED_CH.receive().await {
+            LedOp::Set(true) => led.set_high(),
+            LedOp::Set(false) => led.set_low(),
+            LedOp::Toggle => led.toggle(),
+        }
+    }
+}
+
+#[embassy_executor::task]
+async fn wdt_task(mut wdt: bsp::WatchdogHandle) {
+    loop {
+        WDT_PROGRESS.wait().await;
+        wdt.feed();
+    }
+}
+
+async fn write_cli(tx: &mut bsp::ConsoleTx, data: &[u8]) {
+    let _ = tx.write_all(data).await;
+    let _ = tx.flush().await;
+    if !data.is_empty() && data.len().is_multiple_of(64) {
+        let _ = tx.flush().await;
+    }
+}
+
+#[embassy_executor::task]
+async fn console_task(
+    mut tx: bsp::ConsoleTx,
+    mut rx: bsp::ConsoleRx,
+    app_tx: AppTx,
+    tap_rx: TapRx,
+    uid: ChipUid,
+) {
+    let uid_hex = uid.to_hex();
+    let mut pkt = [0u8; 64];
+    let mut line = [0u8; 96];
+    let mut len = 0usize;
+
+    write_cli(
+        &mut tx,
+        b"\r\nfls-starter-2 (MQTT Shadow + .smct HSM) (help for commands)\r\nfls2> ",
+    )
+    .await;
+
+    loop {
+        match select(rx.read(&mut pkt), tap_rx.receive()).await {
+            Either::First(Ok(n)) => {
+                for &b in &pkt[..n] {
+                    match b {
+                        b'\r' | b'\n' => {
+                            write_cli(&mut tx, b"\r\n").await;
+                            let raw = core::str::from_utf8(&line[..len]).unwrap_or("");
+                            match parse_cli_cmd(raw) {
+                                Ok(CliCmd::Help) => {
+                                    write_cli(
+                                        &mut tx,
+                                        b"cmds: status | desired <revn> <sp_mc> <cad_ms> | cmd <id> <ping|reset-ring|bump> | offline | online | sample | clear-refused | reboot\r\n",
+                                    )
+                                    .await;
+                                }
+                                Ok(CliCmd::Status) => {
+                                    let refused_raw = REFUSED_REVN.load(Ordering::Relaxed);
+                                    let snap = StatusSnapshot {
+                                        leaf: decode_leaf_code(LEAF_CODE.load(Ordering::Relaxed)),
+                                        revn: SHADOW_REVN.load(Ordering::Relaxed),
+                                        setpoint_mc: SETPOINT_MC.load(Ordering::Relaxed),
+                                        cadence_ms: CADENCE_MS.load(Ordering::Relaxed),
+                                        refused_revn: (refused_raw != 0).then_some(refused_raw),
+                                        ring_depth: RING_DEPTH.load(Ordering::Relaxed),
+                                        ring_evicted: RING_EVICTED.load(Ordering::Relaxed),
+                                        cmd_applied: CMD_APPLIED.load(Ordering::Relaxed),
+                                        cmd_dedup: CMD_DEDUP.load(Ordering::Relaxed),
+                                        mqtt_connected: MQTT_CONNECTED.load(Ordering::Acquire),
+                                        sim_offline: SIM_OFFLINE.load(Ordering::Acquire),
+                                        temp_mc: LIVE_TEMP_MC.load(Ordering::Relaxed),
+                                        uid: uid_hex.as_str(),
+                                    };
+                                    let mut out = [0u8; 320];
+                                    let n = format_status_line(&snap, &mut out);
+                                    write_cli(&mut tx, &out[..n]).await;
+                                }
+                                Ok(CliCmd::Desired {
+                                    revn,
+                                    setpoint_mc,
+                                    cadence_ms,
+                                }) => {
+                                    let _ =
+                                        app_tx.try_send(AppEvent::DesiredReceived(DesiredShadow {
+                                            revn,
+                                            setpoint_mc,
+                                            cadence_ms,
+                                            policy_revn: None,
+                                        }));
+                                }
+                                Ok(CliCmd::Cmd { id, op }) => {
+                                    let _ = app_tx.try_send(AppEvent::CmdReceived { id, op });
+                                }
+                                Ok(CliCmd::Offline) => {
+                                    let _ = app_tx.try_send(AppEvent::BenchOffline);
+                                }
+                                Ok(CliCmd::Online) => {
+                                    let _ = app_tx.try_send(AppEvent::BenchOnline);
+                                }
+                                Ok(CliCmd::Sample) => {
+                                    let _ = app_tx.try_send(AppEvent::SampleTick);
+                                }
+                                Ok(CliCmd::ClearRefused) => {
+                                    let _ = app_tx.try_send(AppEvent::ClearRefused);
+                                }
+                                Ok(CliCmd::Reboot) => {
+                                    write_cli(&mut tx, b"rebooting...\r\n").await;
+                                    Timer::after_millis(50).await;
+                                    bsp::system_reset();
+                                }
+                                Err(CliParseError::Empty) => {}
+                                Err(CliParseError::InvalidArg) => {
+                                    write_cli(&mut tx, b"invalid argument\r\n").await;
+                                }
+                                Err(CliParseError::Unknown) => {
+                                    write_cli(&mut tx, b"unknown cmd\r\n").await;
+                                }
+                            }
+                            len = 0;
+                            write_cli(&mut tx, b"fls2> ").await;
+                        }
+                        0x08 | 0x7f => len = len.saturating_sub(1),
+                        c if c.is_ascii() && len < line.len() => {
+                            line[len] = c;
+                            len += 1;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Either::First(Err(_)) => Timer::after_millis(20).await,
+            Either::Second(tap) => match tap {
+                TapEntry::Transition { event, leaf_code } => {
+                    write_cli(&mut tx, b"\r\n[tap fls2] ").await;
+                    write_cli(&mut tx, event.as_bytes()).await;
+                    write_cli(&mut tx, b" -> ").await;
+                    write_cli(&mut tx, decode_leaf_code(leaf_code).as_bytes()).await;
+                    write_cli(&mut tx, b"\r\nfls2> ").await;
+                }
+                TapEntry::Reconcile { outcome, doc } => {
+                    let mut buf = [0u8; 128];
+                    let n = format_reconcile_line(outcome, &doc, &mut buf);
+                    write_cli(&mut tx, &buf[..n]).await;
+                }
+                TapEntry::Cmd {
+                    cmd_id,
+                    op,
+                    outcome,
+                } => {
+                    let mut buf = [0u8; 112];
+                    let n = format_cmd_line(cmd_id, op, outcome, &mut buf);
+                    write_cli(&mut tx, &buf[..n]).await;
+                }
+                TapEntry::Drained { sample, remaining } => {
+                    let mut buf = [0u8; 112];
+                    let n = format_drain_line(&sample, remaining, &mut buf);
+                    write_cli(&mut tx, &buf[..n]).await;
+                }
+                TapEntry::Notice(msg) => {
+                    write_cli(&mut tx, b"\r\n[fls2] ").await;
+                    write_cli(&mut tx, msg.as_bytes()).await;
+                    write_cli(&mut tx, b"\r\nfls2> ").await;
+                }
+            },
+        }
+    }
+}
+
+#[esp_rtos::main]
+async fn main(spawner: Spawner) {
+    let (c0, _c1) = bsp::init_full_with_creds(WIFI_SSID, WIFI_PASS);
+    let uid_hex = c0.chip_uid.to_hex();
+    let topics = TOPICS_CELL.init(ShadowTopics::for_uid(SITE_ID, NODE_CLASS, uid_hex.as_str()));
+
+    info!(
+        "12-device-shadows esp32s3 ready (uid={}, hw_reset={})",
+        uid_hex.as_str(),
+        c0.hw_reset_cause.as_str()
+    );
+
+    let app_ch = APP_CELL.init(Channel::new());
+    let tap_ch = TAP_CELL.init(Channel::new());
+    let storage_ch = STORAGE_CELL.init(Channel::new());
+
+    spawner.spawn(net_task(c0.net_runner).expect("spawn net_task"));
+    spawner.spawn(wifi_task(c0.controller, c0.stack).expect("spawn wifi_task"));
+    spawner.spawn(
+        mqtt_task(c0.stack, topics, c0.chip_uid.clone(), app_ch.sender()).expect("spawn mqtt_task"),
+    );
+    spawner.spawn(
+        storage_worker(c0.kv, c0.flash_map, storage_ch.receiver(), app_ch.sender())
+            .expect("spawn storage_worker"),
+    );
+    spawner.spawn(
+        supervisor_task(app_ch.receiver(), storage_ch.sender(), tap_ch.sender())
+            .expect("spawn supervisor_task"),
+    );
+    spawner.spawn(sensor_task(c0.i2c, app_ch.sender()).expect("spawn sensor_task"));
+    spawner.spawn(button_task(c0.button, app_ch.sender()).expect("spawn button_task"));
+    spawner.spawn(led_worker(c0.led).expect("spawn led_worker"));
+    spawner.spawn(wdt_task(c0.wdt).expect("spawn wdt_task"));
+    spawner.spawn(
+        console_task(
+            c0.console_tx,
+            c0.console_rx,
+            app_ch.sender(),
+            tap_ch.receiver(),
+            c0.chip_uid,
+        )
+        .expect("spawn console_task"),
+    );
+}

@@ -1,6 +1,6 @@
 [package]
 name = "fls-actors"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2021"
 publish = false
 
@@ -9,4 +9,10 @@ default = []
 embassy = []
 
 [dependencies]
-statig = { workspace = true }
+crc32fast = { version = "1", default-features = false }
+heapless = { version = "0.8", default-features = false }
+statig = { version = "0.4", default-features = false, features = ["macro"] }
+
+[dev-dependencies]
+critical-section = { version = "1", features = ["std"] }
+embedded-alloc = { version = "0.7.0", default-features = false, features = ["tlsf"] }

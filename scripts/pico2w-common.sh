@@ -1,7 +1,7 @@
 # Shared helpers for Pico 2 W (RP2350) UF2 generation and flashing.
 
-# Return 0 if an RP2350-capable SWD debug probe appears attached.
-# Filters out onboard probes belonging to the other starter boards
+# Return 0 if an RP2350-capable debug probe appears attached.
+# Filters out onboard probes belonging to the other cookbook boards
 # (ST-LINK 0483:* on Nucleo and USB-Serial-JTAG 303a:* on ESP32-S3).
 pico2w_has_debug_probe() {
     [ "${PICO2W_FORCE_UF2:-0}" = "1" ] && return 1
@@ -22,23 +22,4 @@ pico2w_convert_uf2() {
     local tmp="${uf2}.tmp.$$"
     picotool uf2 convert "$elf" -t elf "$tmp" -t uf2
     mv -f "$tmp" "$uf2"
-}
-
-# Check whether an RP2350 in BOOTSEL mode is accessible via picotool.
-# Returns:
-#   0 = RP2350 in BOOTSEL mode is ready
-#   1 = no BOOTSEL device detected
-#   2 = BOOTSEL device detected, but inaccessible (e.g. udev permissions)
-# On return 2, the diagnostic text is stored in PICO2W_BOOTSEL_ERR.
-pico2w_bootsel_status() {
-    PICO2W_BOOTSEL_ERR=""
-    local out
-    if out="$(picotool info 2>&1)"; then
-        return 0
-    fi
-    if printf '%s\n' "$out" | grep -qiE 'unable to connect|permission|sudo|udev'; then
-        PICO2W_BOOTSEL_ERR="$out"
-        return 2
-    fi
-    return 1
 }

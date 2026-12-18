@@ -1,0 +1,39 @@
+// Device Shadow & Offline-First Convergence HSM (.smc).
+// Compiled to smc/shadow.smct via `smc-statig` (static statig, zero heap).
+// Past-tense event moments (Rule E1); no raw hardware pins.
+
+initial;
+initial => Offline;
+
+Offline {
+  initial;
+  initial => LocalOnly;
+
+  LocalOnly : entry/ led_off;
+  Buffering : entry/ led_toggle;
+
+  LocalOnly => Buffering : sample_recorded;
+  Buffering -> Buffering : sample_recorded;
+}
+
+Online {
+  initial;
+  initial => Synced;
+
+  Synced     : entry/ led_on;
+  Converging : entry/ led_toggle;
+  Draining   : entry/ led_toggle;
+
+  Draining   => Synced     : drain_completed / publish_reported;
+  Draining   => Converging : desired_received [has_delta];
+  Synced     => Converging : desired_received [has_delta];
+  Synced     -> Synced     : desired_received / publish_reported;
+  Synced     -> Synced     : report_published;
+  Converging => Synced     : apply_succeeded [delta_valid] / publish_reported;
+  Converging => Synced     : apply_refused / record_refused;
+}
+
+Offline => Online.Draining   : link_connected [has_buffered] / publish_birth;
+Offline => Online.Synced     : link_connected / publish_birth;
+Online  => Offline.Buffering : link_lost [has_buffered];
+Online  => Offline.LocalOnly : link_lost;
