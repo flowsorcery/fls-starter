@@ -60,8 +60,8 @@ pub type ConsoleRx = UsbSerialJtagRx<'static, esp_hal::Async>;
 /// Async USB-Serial-JTAG TX stream type.
 pub type ConsoleTx = UsbSerialJtagTx<'static, esp_hal::Async>;
 
-/// Infallible ADC sample error type for ESP32-S3 async oneshot captures.
-pub type AdcError = core::convert::Infallible;
+/// ADC sample error type for ESP32-S3 async oneshot captures.
+pub type AdcError = esp_hal::analog::adc::Error;
 
 static LEDC_TIMER: StaticCell<LedcTimer<'static, LowSpeed>> = StaticCell::new();
 static DMA_BUF: StaticCell<[u16; DMA_BUF_LEN]> = StaticCell::new();
@@ -76,7 +76,7 @@ async fn sample_mv_with(
     out_mv: &mut [u16],
 ) -> Result<(), AdcError> {
     for slot in out_mv.iter_mut() {
-        *slot = adc.read_oneshot(adc_ch).await;
+        *slot = adc.read_oneshot(adc_ch).await?;
     }
     Ok(())
 }
@@ -87,7 +87,7 @@ async fn sample_burst_avg_mv_with(
     dma_buf: &mut [u16; DMA_BUF_LEN],
 ) -> Result<u16, AdcError> {
     for slot in dma_buf.iter_mut() {
-        *slot = adc.read_oneshot(adc_ch).await;
+        *slot = adc.read_oneshot(adc_ch).await?;
     }
     let sum: u32 = dma_buf.iter().map(|&s| u32::from(s)).sum();
     Ok((sum / (DMA_BUF_LEN as u32)) as u16)

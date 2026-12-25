@@ -31,8 +31,8 @@ pub type LoopbackAdc = Adc<'static, ADC1<'static>, esp_hal::Async>;
 static LEDC_TIMER: StaticCell<LedcTimer<'static, LowSpeed>> = StaticCell::new();
 static DMA_BUF: StaticCell<[u16; DMA_BUF_LEN]> = StaticCell::new();
 
-/// Infallible ADC sample error type for ESP32-S3 async oneshot captures.
-pub type AdcError = core::convert::Infallible;
+/// ADC sample error type for ESP32-S3 async oneshot captures.
+pub type AdcError = esp_hal::analog::adc::Error;
 
 /// Peripherals initialized for Chapter 8 (`08-realtime-dma-control`).
 pub struct RealtimeIo {
@@ -63,7 +63,7 @@ impl RealtimeIo {
     /// in millivolts (`0..=3300` mV across RP2350, STM32U545, and ESP32-S3) from `GPIO3`.
     pub async fn sample_dma_mv(&mut self, out_mv: &mut [u16]) -> Result<(), AdcError> {
         for slot in out_mv.iter_mut() {
-            *slot = self.adc.read_oneshot(&mut self.adc_ch).await;
+            *slot = self.adc.read_oneshot(&mut self.adc_ch).await?;
         }
         Ok(())
     }
@@ -72,7 +72,7 @@ impl RealtimeIo {
     /// averaged reading in millivolts (`0..=3300` mV across RP2350, STM32U545, and ESP32-S3).
     pub async fn sample_dma_burst_avg_mv(&mut self) -> Result<u16, AdcError> {
         for slot in self.dma_buf.iter_mut() {
-            *slot = self.adc.read_oneshot(&mut self.adc_ch).await;
+            *slot = self.adc.read_oneshot(&mut self.adc_ch).await?;
         }
         let sum: u32 = self.dma_buf.iter().map(|&s| u32::from(s)).sum();
         Ok((sum / (DMA_BUF_LEN as u32)) as u16)
@@ -97,7 +97,7 @@ impl RealtimeIo {
 pub fn init_realtime() -> RealtimeIo {
     let p = esp_hal::init(esp_hal::Config::default());
     let timg0 = TimerGroup::new(p.TIMG0);
-    esp_rtos::start(timg0.timer0, p.FROM_CPU_INTR0);
+    esp_rtos::start(timg0.timer0);
 
     let mut ledc = Ledc::new(p.LEDC);
     ledc.set_global_slow_clock(LSGlobalClkSource::APBClk);

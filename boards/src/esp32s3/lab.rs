@@ -1,5 +1,6 @@
 //! Combined zero-heap lab profile (USB-Serial-JTAG + I2C BME280 + MWDT + optional ADC/storage/forensics/uid/link/trace) for ESP32-S3.
 
+#[cfg(feature = "storage")]
 use crate::esp_flash::EspFlashNor;
 #[cfg(feature = "forensics")]
 use crate::forensics::{CrashRecord, ResetCause};

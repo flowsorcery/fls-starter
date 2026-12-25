@@ -35,7 +35,7 @@ pub use LinkIo as Io;
 pub fn init_link() -> LinkIo {
     let p = esp_hal::init(esp_hal::Config::default());
     let timg0 = TimerGroup::new(p.TIMG0);
-    esp_rtos::start(timg0.timer0, p.FROM_CPU_INTR0);
+    esp_rtos::start(timg0.timer0);
 
     let uart = Uart::new(p.UART1, UartConfig::default().with_baudrate(LINK_BAUD))
         .expect("configure esp32s3 UART1 link")
