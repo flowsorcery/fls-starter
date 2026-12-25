@@ -1,5 +1,7 @@
 # `fls-starter-2` — Embedded Rust Starter with Hybrid MQTT Shadow (Private)
 
+> **Book 1 Parity (`esp-hal 1.2`):** Book 1 readers should run `git checkout book-1-esp-hal-1.2` for exact Book 1 `esp-hal 1.2` parity across the three book boards. The `main` branch tracks `esp-hal 1.3.0+` and newer boards (such as the Waveshare ESP32-S31-Zero).
+
 Private Volume 2-track fork of `fls-starter` (keeping `fls-starter` aligned with Book 1). Combines `fls-starter`'s static **`.smct` (`statig`)** workflow with the full Book 2 Chapter 12 **offline-first MQTT v5 shadow** stack across all three supported boards (`pico2w`, `nucleo_u545` + optional `wifi`, and `esp32s3`).
 
 > **Embassy waits, statig decides.**
