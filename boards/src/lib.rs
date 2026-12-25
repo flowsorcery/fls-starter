@@ -246,10 +246,17 @@ impl ConsolePort {
     pub async fn wait_connected(&mut self) {}
 
     /// Write a complete message to the USB-Serial-JTAG port and flush.
+    /// Times out if no host is reading so headless boots never stall `console_task`.
     pub async fn write_all(&mut self, data: &[u8]) {
+        use embassy_time::{with_timeout, Duration};
         use embedded_io_async::Write;
-        let _ = Write::write_all(&mut self.tx, data).await;
-        let _ = Write::flush(&mut self.tx).await;
+        const TX_TIMEOUT: Duration = Duration::from_millis(50);
+        if matches!(
+            with_timeout(TX_TIMEOUT, Write::write_all(&mut self.tx, data)).await,
+            Ok(Ok(()))
+        ) {
+            let _ = with_timeout(TX_TIMEOUT, Write::flush(&mut self.tx)).await;
+        }
     }
 
     /// Wait for an Enter keystroke from the host.

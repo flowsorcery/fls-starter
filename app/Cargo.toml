@@ -68,5 +68,5 @@ esp-println = { version = "0.19", features = ["esp32s3", "defmt-espflash"] }
 esp-backtrace = { version = "0.21", features = ["esp32s3", "panic-handler", "halt-cores", "defmt"] }
 
 [target.'cfg(target_arch = "riscv32")'.dependencies]
-esp-println = { version = "0.19", features = ["esp32s31", "defmt-espflash", "jtag-serial"] }
+esp-println = { version = "0.19", features = ["esp32s31", "defmt-espflash"] }
 esp-backtrace = { version = "0.21", features = ["esp32s31", "panic-handler", "halt-cores", "defmt"] }

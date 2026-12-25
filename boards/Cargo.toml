@@ -16,6 +16,7 @@ esp32s3 = [
     "dep:esp-bootloader-esp-idf",
     "esp-bootloader-esp-idf/esp32s3",
     "dep:embassy-futures",
+    "dep:embassy-time",
     "dep:embedded-io-async",
 ]
 esp32s31_zero_n32r32 = [
@@ -28,6 +29,7 @@ esp32s31_zero_n32r32 = [
     "dep:esp-alloc",
     "esp-alloc/esp32s31",
     "dep:embassy-futures",
+    "dep:embassy-time",
     "dep:embedded-io-async",
     "dep:static_cell",
 ]
@@ -41,6 +43,7 @@ esp32s31_zero_n16r16 = [
     "dep:esp-alloc",
     "esp-alloc/esp32s31",
     "dep:embassy-futures",
+    "dep:embassy-time",
     "dep:embedded-io-async",
     "dep:static_cell",
 ]
@@ -50,6 +53,7 @@ wifi = ["dep:edgelink-w61"]
 defmt = { workspace = true }
 embassy-executor = { workspace = true }
 embassy-futures = { workspace = true, optional = true }
+embassy-time = { workspace = true, optional = true }
 embassy-usb = { workspace = true, optional = true }
 embedded-io-async = { workspace = true, optional = true }
 static_cell = { workspace = true, optional = true }
