@@ -2,6 +2,8 @@
 
 [![fls-starter CI](https://github.com/flowsorcery/fls-starter/actions/workflows/ci.yml/badge.svg)](https://github.com/flowsorcery/fls-starter/actions/workflows/ci.yml)
 
+> **Book 1 Parity (`esp-hal 1.2`):** Book 1 readers should run `git checkout book-1-esp-hal-1.2` for exact Book 1 `esp-hal 1.2` parity across the three book boards. The `main` branch tracks `esp-hal 1.3.0+` and newer boards (such as the Waveshare ESP32-S31-Zero).
+
 Starter project following the [*Embedded Rust with Embassy*](https://flowsorcery.com/book) four-layer architecture:
 > **Embassy waits, statig decides.**
 
