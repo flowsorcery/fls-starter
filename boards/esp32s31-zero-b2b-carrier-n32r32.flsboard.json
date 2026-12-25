@@ -1,0 +1,120 @@
+{
+  "schema_version": 1,
+  "board_slug": "esp32s31-zero-b2b-carrier-n32r32",
+  "revision": "r1",
+  "parent_revision": null,
+  "display_name": "Waveshare ESP32-S31-Zero N32R32 B2B Carrier",
+  "locked": false,
+  "mcu_family": "esp32s31_zero",
+  "core_template": "waveshare-esp32s31-zero-b2b-carrier-n32r32-v1",
+  "form_factor": "medium-70x50",
+  "parts": [
+    {
+      "logical_part_id": "led1",
+      "designator": "LED1",
+      "kind": "led",
+      "tier": "Tier1",
+      "lcsc_id": "C2286",
+      "jlcpcb_part_class": "Basic Part",
+      "assembly_mode": "SmtBasic",
+      "bindings": [
+        { "part_pin": "A", "mcu_signal": "NET_LED1_ANODE", "role": "Passive" },
+        { "part_pin": "K", "mcu_signal": "GND", "role": "Ground" }
+      ],
+      "props": { "label": "led1", "color": "red" }
+    },
+    {
+      "logical_part_id": "led1_r1",
+      "designator": "R1",
+      "kind": "resistor",
+      "tier": "Tier1",
+      "lcsc_id": "C21190",
+      "jlcpcb_part_class": "Basic Part",
+      "assembly_mode": "SmtBasic",
+      "value_ohms": 1000,
+      "bindings": [
+        { "part_pin": "1", "mcu_signal": "IO4", "role": "Passive" },
+        { "part_pin": "2", "mcu_signal": "NET_LED1_ANODE", "role": "Passive" }
+      ],
+      "props": { "ohms": "1000" }
+    },
+    {
+      "logical_part_id": "button1",
+      "designator": "SW1",
+      "kind": "button",
+      "tier": "Tier1",
+      "lcsc_id": "C318884",
+      "jlcpcb_part_class": "Basic Part",
+      "assembly_mode": "SmtBasic",
+      "bindings": [
+        { "part_pin": "1", "mcu_signal": "IO5", "role": "GpioIn" },
+        { "part_pin": "3", "mcu_signal": "GND", "role": "Ground" }
+      ],
+      "props": { "label": "button1" }
+    },
+    {
+      "logical_part_id": "i2c0_header",
+      "designator": "J1",
+      "kind": "qwiic_header",
+      "tier": "Tier1",
+      "lcsc_id": null,
+      "jlcpcb_part_class": "DNP",
+      "assembly_mode": "HeaderDnp",
+      "bindings": [
+        { "part_pin": "1", "mcu_signal": "GND", "role": "Ground" },
+        { "part_pin": "2", "mcu_signal": "3V3", "role": "Power" },
+        { "part_pin": "3", "mcu_signal": "IO1", "role": "I2cSda" },
+        { "part_pin": "4", "mcu_signal": "IO2", "role": "I2cScl" }
+      ]
+    },
+    {
+      "logical_part_id": "spi2_header",
+      "designator": "J2",
+      "kind": "spi_header",
+      "tier": "Tier1",
+      "lcsc_id": null,
+      "jlcpcb_part_class": "DNP",
+      "assembly_mode": "HeaderDnp",
+      "bindings": [
+        { "part_pin": "1", "mcu_signal": "GND", "role": "Ground" },
+        { "part_pin": "2", "mcu_signal": "3V3", "role": "Power" },
+        { "part_pin": "3", "mcu_signal": "IO11", "role": "SpiMosi" },
+        { "part_pin": "4", "mcu_signal": "IO12", "role": "SpiSck" },
+        { "part_pin": "5", "mcu_signal": "IO13", "role": "SpiMiso" },
+        { "part_pin": "6", "mcu_signal": "IO10", "role": "SpiCs" }
+      ],
+      "props": { "label": "spi2_header" }
+    }
+  ],
+  "nets": [
+    { "name": "3V3", "endpoints": ["U1-3V3", "J1-2", "J2-2"] },
+    { "name": "GND", "endpoints": ["U1-GND", "LED1-K", "SW1-3", "J1-1", "J2-1"] },
+    { "name": "I2C0_SCL", "endpoints": ["U1-IO2", "J1-4"] },
+    { "name": "I2C0_SDA", "endpoints": ["U1-IO1", "J1-3"] },
+    { "name": "NET_BTN1", "endpoints": ["U1-IO5", "SW1-1"] },
+    { "name": "NET_LED1_ANODE", "endpoints": ["R1-2", "LED1-A"] },
+    { "name": "NET_LED1_DRV", "endpoints": ["U1-IO4", "R1-1"] },
+    { "name": "SPI2_CS", "endpoints": ["U1-IO10", "J2-6"] },
+    { "name": "SPI2_MISO", "endpoints": ["U1-IO13", "J2-5"] },
+    { "name": "SPI2_MOSI", "endpoints": ["U1-IO11", "J2-3"] },
+    { "name": "SPI2_SCK", "endpoints": ["U1-IO12", "J2-4"] }
+  ],
+  "eda": {
+    "backend": "KiCad10",
+    "project_name": "esp32s31-zero-b2b-carrier-n32r32-r1",
+    "project_rel_path": null,
+    "netlist_sha256": "dda3f1a446cc53c192e9c5916b2015fd255111ae83118eb835324d262c6455e4",
+    "erc_passed": false,
+    "drc_pcb_passed": false,
+    "last_generated_at": null,
+    "last_synced_at": null,
+    "jlcpcb_quote_url": null
+  },
+  "bom_summary": {
+    "total_parts": 5,
+    "basic_count": 3,
+    "extended_unique_count": 0,
+    "dnp_count": 2,
+    "estimated_feeder_fee_usd": 0.0
+  }
+}
