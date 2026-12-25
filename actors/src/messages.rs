@@ -151,4 +151,25 @@ impl SupervisorDriver {
     }
 }
 
+/// Return `(flash_mb, psram_mb)` for known ESP32-S31-Zero SKU board identifiers.
+pub const fn board_sku_mb(board_name: &str) -> Option<(usize, usize)> {
+    match board_name.as_bytes() {
+        b"esp32s31_zero_n32r32" => Some((32, 32)),
+        b"esp32s31_zero_n16r16" => Some((16, 16)),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod sku_tests {
+    use super::board_sku_mb;
+
+    #[test]
+    fn esp32s31_zero_sku_metadata_matches_variants() {
+        assert_eq!(board_sku_mb("esp32s31_zero_n32r32"), Some((32, 32)));
+        assert_eq!(board_sku_mb("esp32s31_zero_n16r16"), Some((16, 16)));
+        assert_eq!(board_sku_mb("unknown_board"), None);
+    }
+}
+
 // flowctl:hsm-messages

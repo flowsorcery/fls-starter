@@ -8,7 +8,42 @@ publish = false
 default = []
 pico2w = ["dep:embassy-rp", "dep:embassy-usb", "dep:embassy-futures", "dep:static_cell"]
 nucleo_u545 = ["dep:embassy-stm32", "dep:embassy-usb", "dep:embassy-futures", "dep:static_cell"]
-esp32s3 = ["dep:esp-hal", "dep:esp-rtos", "dep:esp-bootloader-esp-idf", "dep:embassy-futures", "dep:embedded-io-async"]
+esp32s3 = [
+    "dep:esp-hal",
+    "esp-hal/esp32s3",
+    "dep:esp-rtos",
+    "esp-rtos/esp32s3",
+    "dep:esp-bootloader-esp-idf",
+    "esp-bootloader-esp-idf/esp32s3",
+    "dep:embassy-futures",
+    "dep:embedded-io-async",
+]
+esp32s31_zero_n32r32 = [
+    "dep:esp-hal",
+    "esp-hal/esp32s31",
+    "dep:esp-rtos",
+    "esp-rtos/esp32s31",
+    "dep:esp-bootloader-esp-idf",
+    "esp-bootloader-esp-idf/esp32s31",
+    "dep:esp-alloc",
+    "esp-alloc/esp32s31",
+    "dep:embassy-futures",
+    "dep:embedded-io-async",
+    "dep:static_cell",
+]
+esp32s31_zero_n16r16 = [
+    "dep:esp-hal",
+    "esp-hal/esp32s31",
+    "dep:esp-rtos",
+    "esp-rtos/esp32s31",
+    "dep:esp-bootloader-esp-idf",
+    "esp-bootloader-esp-idf/esp32s31",
+    "dep:esp-alloc",
+    "esp-alloc/esp32s31",
+    "dep:embassy-futures",
+    "dep:embedded-io-async",
+    "dep:static_cell",
+]
 wifi = ["dep:edgelink-w61"]
 
 [dependencies]
@@ -26,3 +61,4 @@ embassy-rp = { workspace = true, optional = true }
 esp-hal = { workspace = true, optional = true }
 esp-rtos = { workspace = true, optional = true }
 esp-bootloader-esp-idf = { workspace = true, optional = true }
+esp-alloc = { workspace = true, optional = true }

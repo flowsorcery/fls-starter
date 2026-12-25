@@ -5,10 +5,12 @@
 # that override the `--chip` flag. The ESP32-S3 uses a different target.
 #
 # Usage (from the workspace root):
-#   cargo run-pico   # flash + run on Pico 2 W
-#   cargo run-u5     # flash + run on Nucleo-U545RE
-#   cargo +esp run-esp # flash + run on ESP32-S3 (requires espup toolchain)
-#   cargo build-pico / build-u5 / cargo +esp build-esp   # build only
+#   cargo run-pico        # flash + run on Pico 2 W
+#   cargo run-u5          # flash + run on Nucleo-U545RE
+#   cargo +esp run-esp    # flash + run on ESP32-S3 (requires espup Xtensa >= 1.100.0.0)
+#   cargo run-s31-n32r32  # flash + run on Waveshare ESP32-S31-Zero N32R32 (32 MB flash / 32 MB PSRAM)
+#   cargo run-s31-n16r16  # flash + run on Waveshare ESP32-S31-Zero N16R16 (16 MB flash / 16 MB PSRAM)
+#   cargo build-pico / build-u5 / build-s31-n32r32 / build-s31-n16r16 / cargo +esp build-esp  # build only
 
 # ─── Target: ARM Cortex-M33 (RP2350 + STM32U545) ───────────────
 [target."thumbv8m.main-none-eabihf"]
@@ -25,6 +27,15 @@ rustflags = [
     "-C", "link-arg=-Tlinkall.x",
     "-C", "link-arg=-Tdefmt.x",
     "-C", "link-arg=-Wl,--no-warn-rwx-segments",
+]
+
+# ─── Target: RISC-V (ESP32-S31) ───────────────────────────────
+[target.riscv32imafc-unknown-none-elf]
+runner = "espflash flash --chip esp32s31 --monitor --log-format defmt"
+rustflags = [
+    "-C", "force-frame-pointers",
+    "-C", "link-arg=-Tlinkall.x",
+    "-C", "link-arg=-Tdefmt.x",
 ]
 
 # ─── Build defaults ────────────────────────────────────────────
@@ -44,10 +55,18 @@ run-pico = ["run", "--release", "--target", "thumbv8m.main-none-eabihf", "--no-d
 # Flash + run on ST Nucleo-U545RE (STM32U545)
 run-u5 = ["run", "--release", "--target", "thumbv8m.main-none-eabihf", "--no-default-features", "--features", "nucleo_u545", "--config", "target.\"thumbv8m.main-none-eabihf\".runner=\"probe-rs run --chip STM32U545RETxQ\""]
 
-# Flash + run on ESP32-S3 (requires espup + xtensa toolchain)
+# Flash + run on ESP32-S3 (requires espup + xtensa toolchain >= 1.100.0.0)
 run-esp = "run --release --target xtensa-esp32s3-none-elf --no-default-features --features esp32s3 -Z build-std=core"
+
+# Flash + run on Waveshare ESP32-S31-Zero N32R32 (32 MB flash / 32 MB PSRAM)
+run-s31-n32r32 = ["run", "--release", "--target", "riscv32imafc-unknown-none-elf", "--no-default-features", "--features", "esp32s31_zero_n32r32", "--config", "target.riscv32imafc-unknown-none-elf.runner=\"espflash flash --chip esp32s31 --flash-size 32mb --monitor --log-format defmt\""]
+
+# Flash + run on Waveshare ESP32-S31-Zero N16R16 (16 MB flash / 16 MB PSRAM)
+run-s31-n16r16 = ["run", "--release", "--target", "riscv32imafc-unknown-none-elf", "--no-default-features", "--features", "esp32s31_zero_n16r16", "--config", "target.riscv32imafc-unknown-none-elf.runner=\"espflash flash --chip esp32s31 --flash-size 16mb --monitor --log-format defmt\""]
 
 # Build only (no flashing)
 build-pico = "build --release --target thumbv8m.main-none-eabihf --no-default-features --features pico2w"
 build-u5 = "build --release --target thumbv8m.main-none-eabihf --no-default-features --features nucleo_u545"
 build-esp = "build --release --target xtensa-esp32s3-none-elf --no-default-features --features esp32s3 -Z build-std=core"
+build-s31-n32r32 = "build --release --target riscv32imafc-unknown-none-elf --no-default-features --features esp32s31_zero_n32r32"
+build-s31-n16r16 = "build --release --target riscv32imafc-unknown-none-elf --no-default-features --features esp32s31_zero_n16r16"

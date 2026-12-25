@@ -4,9 +4,11 @@
 //! This file contains NO pin names — those live in boards/ (Rule L5).
 //!
 //! Build/flash commands (from the workspace root):
-//!   cargo run-pico     # Raspberry Pi Pico 2 W
-//!   cargo run-u5       # ST Nucleo-U545RE
-//!   cargo +esp run-esp # ESP32-S3 (requires espup toolchain)
+//!   cargo run-pico        # Raspberry Pi Pico 2 W
+//!   cargo run-u5          # ST Nucleo-U545RE
+//!   cargo +esp run-esp    # ESP32-S3 (requires espup Xtensa toolchain >= 1.100.0.0)
+//!   cargo run-s31-n32r32  # Waveshare ESP32-S31-Zero N32R32 (32 MB flash / 32 MB PSRAM)
+//!   cargo run-s31-n16r16  # Waveshare ESP32-S31-Zero N16R16 (16 MB flash / 16 MB PSRAM)
 
 #![no_std]
 #![no_main]
@@ -14,9 +16,9 @@
 use defmt::info;
 #[cfg(target_arch = "arm")]
 use defmt_rtt as _;
-#[cfg(target_arch = "xtensa")]
+#[cfg(any(target_arch = "xtensa", target_arch = "riscv32"))]
 use esp_backtrace as _;
-#[cfg(target_arch = "xtensa")]
+#[cfg(any(target_arch = "xtensa", target_arch = "riscv32"))]
 use esp_println as _;
 #[cfg(target_arch = "arm")]
 use panic_probe as _;
@@ -41,14 +43,22 @@ use fls_boards::{Board, ButtonInput, ConsoleEvent, ConsolePort, LedOutput, BOARD
 use embassy_rp as _;
 #[cfg(feature = "nucleo_u545")]
 use embassy_stm32 as _;
-#[cfg(feature = "esp32s3")]
+#[cfg(any(
+    feature = "esp32s3",
+    feature = "esp32s31_zero_n32r32",
+    feature = "esp32s31_zero_n16r16",
+))]
 use esp_hal as _;
 
 #[cfg(feature = "wifi")]
 #[global_allocator]
 static HEAP: embedded_alloc::LlffHeap = embedded_alloc::LlffHeap::empty();
 
-#[cfg(feature = "esp32s3")]
+#[cfg(any(
+    feature = "esp32s3",
+    feature = "esp32s31_zero_n32r32",
+    feature = "esp32s31_zero_n16r16",
+))]
 esp_bootloader_esp_idf::esp_app_desc!();
 
 // ─────────────────────────────────────────────────────────────────
@@ -264,8 +274,22 @@ async fn console_task(mut console: ConsolePort) {
 // Main — wiring only; the executor runs everything
 // ─────────────────────────────────────────────────────────────────
 
-#[cfg_attr(feature = "esp32s3", esp_rtos::main)]
-#[cfg_attr(not(feature = "esp32s3"), embassy_executor::main)]
+#[cfg_attr(
+    any(
+        feature = "esp32s3",
+        feature = "esp32s31_zero_n32r32",
+        feature = "esp32s31_zero_n16r16",
+    ),
+    esp_rtos::main
+)]
+#[cfg_attr(
+    not(any(
+        feature = "esp32s3",
+        feature = "esp32s31_zero_n32r32",
+        feature = "esp32s31_zero_n16r16",
+    )),
+    embassy_executor::main
+)]
 async fn main(spawner: Spawner) {
     let peripherals = Board::init(spawner).await;
     info!("fls-starter running (2 cooperating .smc HSMs)");
@@ -293,9 +317,9 @@ async fn main(spawner: Spawner) {
     spawner.spawn(console_task(peripherals.console).expect("spawn console_task"));
 
     // Priority assignment table (Rule P3):
-    // Tier      | Pico 2 W | Nucleo | ESP32-S3 | Owner
-    // ----------|----------|--------|----------|------------------
-    // Hardware  | P0       | P2     | L1-L2    | (add DMA/UART)
-    // High exec | P1       | P5     | L2       | (add sampler)
-    // Thread    | P2/P3    | P6/P15 | L3       | all tasks above
+    // Tier      | Pico 2 W | Nucleo | ESP32-S3 | ESP32-S31 | Owner
+    // ----------|----------|--------|----------|-----------|------------------
+    // Hardware  | P0       | P2     | L1-L2    | L1-L2     | (add DMA/UART)
+    // High exec | P1       | P5     | L2       | L2        | (add sampler)
+    // Thread    | P2/P3    | P6/P15 | L3       | L3        | all tasks above
 }

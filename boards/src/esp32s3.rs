@@ -1,6 +1,6 @@
 //! ESP32-S3-DevKitC-1 (dual Xtensa LX7, on-chip WiFi/BLE) — `esp-hal` + `esp-rtos`.
 //!
-//! REQUIRES: Espressif Rust toolchain (`espup install`, channel `esp`).
+//! REQUIRES: Espressif Rust toolchain (`espup install`, channel `esp`, Xtensa >= 1.100.0.0 for `esp-hal 1.3.0`).
 //! The Xtensa target (`xtensa-esp32s3-none-elf`) is not in standard rustup.
 //!
 //! Onboard RGB LED pin varies by devkit vendor — use an external LED on GPIO4 (Appendix A.3).
@@ -9,7 +9,7 @@
 
 use defmt::info;
 use embassy_executor::Spawner;
-use esp_hal::usb::usb_serial_jtag::UsbSerialJtag;
+use esp_hal::usb::usb_serial_jtag::{Config as UsbConfig, UsbSerialJtag};
 
 use super::{BoardPeripherals, ConsolePort};
 
@@ -19,11 +19,14 @@ pub const LED_PIN: u8 = 4;
 pub async fn init(_spawner: Spawner) -> BoardPeripherals {
     let p = esp_hal::init(esp_hal::Config::default());
     let timg0 = esp_hal::timer::timg::TimerGroup::new(p.TIMG0);
-    esp_rtos::start(timg0.timer0, p.FROM_CPU_INTR0);
+    esp_rtos::start(timg0.timer0);
 
     info!("[bsp] ESP32-S3 initialized");
 
-    let (rx, tx) = UsbSerialJtag::new(p.USB_DEVICE).into_async().split();
+    let (rx, tx) = UsbSerialJtag::new(p.USB_DEVICE, p.GPIO20, p.GPIO19, UsbConfig::default())
+        .expect("USB Serial/JTAG init")
+        .into_async()
+        .split();
 
     BoardPeripherals {
         led: esp_hal::gpio::Output::new(

@@ -1,7 +1,7 @@
 //! Build script: linker setup per target architecture.
 //! ARM targets use link.x + defmt.x (and boards/pico2w-memory.x for RP2350;
 //! Nucleo-U545RE gets memory.x from embassy-stm32's `memory-x` feature).
-//! Xtensa (ESP32-S3) uses linkall.x + defmt.x via .cargo/config.toml.
+//! Xtensa (ESP32-S3) and RISC-V (ESP32-S31) use linkall.x + defmt.x via .cargo/config.toml.
 
 fn main() {
     let arch = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
