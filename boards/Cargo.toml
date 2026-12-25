@@ -7,7 +7,18 @@ publish = false
 [features]
 default = ["virtual"]
 virtual = []
-esp32s3 = ["dep:defmt", "dep:embassy-executor", "dep:esp-hal", "dep:esp-rtos", "dep:esp-bootloader-esp-idf", "dep:embassy-futures", "dep:embedded-io-async"]
+esp32s3 = [
+    "dep:defmt",
+    "dep:embassy-executor",
+    "dep:esp-hal",
+    "dep:esp-rtos",
+    "dep:esp-bootloader-esp-idf",
+    "dep:embassy-futures",
+    "dep:embedded-io-async",
+    "esp-hal/esp32s3",
+    "esp-rtos/esp32s3",
+    "esp-bootloader-esp-idf/esp32s3",
+]
 custom_family = ["dep:embassy-executor"]
 
 [dependencies]

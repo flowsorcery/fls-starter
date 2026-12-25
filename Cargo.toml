@@ -17,10 +17,10 @@ embedded-io-async = "0.7"
 statig = { version = "0.4", default-features = false, features = ["macro"] }
 static_cell = "2"
 
-# Board HALs (enabled per-feature in boards/ and app/):
-esp-hal = { version = "1.2", features = ["esp32s3", "unstable"] }
-esp-rtos = { version = "0.4", features = ["esp32s3", "embassy", "defmt"] }
-esp-bootloader-esp-idf = { version = "0.6", features = ["esp32s3"] }
+# Board HALs (enabled per-feature in boards/ and app/; chip features live in board features):
+esp-hal = { version = "1.3", features = ["unstable"] }
+esp-rtos = { version = "0.5", features = ["embassy", "defmt"] }
+esp-bootloader-esp-idf = "0.7"
 
 [profile.release]
 debug = 2

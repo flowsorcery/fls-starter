@@ -7,7 +7,7 @@
 use defmt::info;
 use embassy_executor::Spawner;
 use esp_hal::gpio::{AnyPin, Input, InputConfig, Level, Output, OutputConfig, Pull};
-use esp_hal::usb::usb_serial_jtag::UsbSerialJtag;
+use esp_hal::usb::usb_serial_jtag::{Config as UsbConfig, UsbSerialJtag};
 
 use super::{generated_pins, BoardPeripherals, ConsolePort};
 
@@ -22,7 +22,7 @@ pub async fn init(_spawner: Spawner) -> BoardPeripherals {
 
     let p = esp_hal::init(esp_hal::Config::default());
     let timg0 = esp_hal::timer::timg::TimerGroup::new(p.TIMG0);
-    esp_rtos::start(timg0.timer0, p.FROM_CPU_INTR0);
+    esp_rtos::start(timg0.timer0);
 
     info!(
         "[bsp] {} ({}) initialized on {}",
@@ -31,7 +31,10 @@ pub async fn init(_spawner: Spawner) -> BoardPeripherals {
         generated_pins::MCU_FAMILY
     );
 
-    let (rx, tx) = UsbSerialJtag::new(p.USB_DEVICE).into_async().split();
+    let (rx, tx) = UsbSerialJtag::new(p.USB_DEVICE, p.GPIO20, p.GPIO19, UsbConfig::default())
+        .expect("USB Serial/JTAG init")
+        .into_async()
+        .split();
 
     // SAFETY: `LED1_PIN` and `BTN1_PIN` are validated distinct above and no
     // other peripheral driver in `init` claims those GPIO numbers.

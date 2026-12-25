@@ -210,15 +210,14 @@ impl ConsolePort {
     pub async fn write_all(&mut self, data: &[u8]) {
         use embedded_io_async::Write;
         let _ = self.tx.write_all(data).await;
-        let _ = self.tx.flush().await;
+        let _ = self.tx.flush_async().await;
     }
 
     /// Wait for an Enter keystroke from the host.
     pub async fn wait_activity(&mut self) -> ConsoleEvent {
-        use embedded_io_async::Read;
         let mut buf = [0u8; 64];
         loop {
-            match self.rx.read(&mut buf).await {
+            match self.rx.read_async(&mut buf).await {
                 Ok(n) if buf[..n].iter().any(|&b| b == b'\r' || b == b'\n') => {
                     return ConsoleEvent::Refresh;
                 }
