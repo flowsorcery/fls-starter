@@ -1,5 +1,7 @@
 # `fls-starter-extended` — Extended Custom-Board & Multi-Embassy Starter
 
+> **Book 1 Parity (`esp-hal 1.2`):** Book 1 readers should run `git checkout book-1-esp-hal-1.2` for exact Book 1 `esp-hal 1.2` parity across the three book boards. The `main` branch tracks `esp-hal 1.3.0+` and newer boards (such as the Waveshare ESP32-S31-Zero).
+
 Extended four-layer Embassy + `statig` firmware template driven by a
 copper-locked [`board.flsboard.json`](board.flsboard.json) profile and
 auto-generated [`boards/src/generated_pins.rs`](boards/src/generated_pins.rs).
