@@ -1,5 +1,6 @@
 //! Combined zero-heap lab profile (USB-Serial-JTAG + I2C BME280 + MWDT + optional ADC/storage/forensics/uid/link/trace) for ESP32-S3.
 
+use crate::esp_flash::EspFlashNor;
 #[cfg(feature = "forensics")]
 use crate::forensics::{CrashRecord, ResetCause};
 #[cfg(feature = "link")]
@@ -20,9 +21,9 @@ use esp_hal::time::Rate;
 use esp_hal::timer::timg::{TimerGroup, Wdt};
 #[cfg(feature = "link")]
 use esp_hal::uart::{Config as UartConfig, Uart};
-use esp_hal::usb::usb_serial_jtag::{UsbSerialJtag, UsbSerialJtagRx, UsbSerialJtagTx};
-#[cfg(feature = "storage")]
-use esp_storage::FlashStorage;
+use esp_hal::usb::usb_serial_jtag::{
+    Config as UsbConfig, UsbSerialJtag, UsbSerialJtagRx, UsbSerialJtagTx,
+};
 #[cfg(feature = "storage")]
 use static_cell::StaticCell;
 
@@ -127,7 +128,7 @@ pub fn init_lab() -> LabIo {
     let p = esp_hal::init(esp_hal::Config::default());
 
     let timg1 = TimerGroup::new(p.TIMG1);
-    esp_rtos::start(timg1.timer0, p.FROM_CPU_INTR0);
+    esp_rtos::start(timg1.timer0);
 
     let wdt = init_timg0_wdt(p.TIMG0);
 
@@ -144,19 +145,16 @@ pub fn init_lab() -> LabIo {
     let battery = {
         let mut adc_cfg = AdcConfig::new();
         let pin = adc_cfg
-            .enable_pin_with_cal::<_, AdcCalCurve<ADC1<'static>>>(p.GPIO1, Attenuation::_11dB);
-        let adc = Adc::new(p.ADC1, adc_cfg);
+            .enable_pin_with_cal::<_, AdcCalCurve<ADC1<'static>>>(p.GPIO1, Attenuation::_11dB)
+            .expect("enable esp32s3 adc1 calibration");
+        let adc = Adc::new(p.ADC1, adc_cfg).expect("init esp32s3 adc1");
         BatteryAdc::new(adc, pin)
     };
 
     #[cfg(feature = "storage")]
     let (flash_map, kv_store, smcb_slot) = {
         let flash_map = super::storage::FLASH_MAP;
-        #[cfg(feature = "multicore")]
-        let flash = FlashStorage::new(p.FLASH).multicore_auto_park();
-        #[cfg(not(feature = "multicore"))]
-        let flash = FlashStorage::new(p.FLASH);
-        let flash_mutex = init_flash_mutex(flash, &FLASH_CELL);
+        let flash_mutex = init_flash_mutex(EspFlashNor::new(p.FLASH), &FLASH_CELL);
         let (kv_flash, smcb_slot) = super::storage::partitions_from_mutex(flash_mutex);
         (flash_map, make_kv_storage(kv_flash, &flash_map), smcb_slot)
     };
@@ -175,7 +173,11 @@ pub fn init_lab() -> LabIo {
         LinkChannel::new(tx, rx)
     };
 
-    let (console_rx, console_tx) = UsbSerialJtag::new(p.USB_DEVICE).into_async().split();
+    let (console_rx, console_tx) =
+        UsbSerialJtag::new(p.USB_DEVICE, p.GPIO20, p.GPIO19, UsbConfig::default())
+            .expect("init esp32s3 USB Serial/JTAG")
+            .into_async()
+            .split();
 
     LabIo {
         led: Output::new(p.GPIO4, Level::Low, OutputConfig::default()),

@@ -121,9 +121,12 @@ pub fn init_realtime() -> RealtimeIo {
     .expect("configure esp32s3 ledc channel");
 
     let mut adc_cfg = AdcConfig::new();
-    let adc_ch =
-        adc_cfg.enable_pin_with_cal::<_, AdcCalCurve<ADC1<'static>>>(p.GPIO3, Attenuation::_11dB);
-    let adc = Adc::new(p.ADC1, adc_cfg).into_async();
+    let adc_ch = adc_cfg
+        .enable_pin_with_cal::<_, AdcCalCurve<ADC1<'static>>>(p.GPIO3, Attenuation::_11dB)
+        .expect("enable esp32s3 adc1 calibration");
+    let adc = Adc::new(p.ADC1, adc_cfg)
+        .expect("init esp32s3 adc1")
+        .into_async();
 
     RealtimeIo {
         led: Output::new(p.GPIO4, Level::Low, OutputConfig::default()),

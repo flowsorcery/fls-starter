@@ -5,7 +5,7 @@ name = "fls-boards"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "Volume 2 Board Support Package for fls-starter-2 (Pico 2 W, ESP32-S3, Nucleo-U545RE-Q)"
+description = "Volume 2 Board Support Package for fls-starter-2 (Pico 2 W, ESP32-S3, ESP32-S31-Zero, Nucleo-U545RE-Q)"
 
 [features]
 default = []
@@ -17,7 +17,24 @@ nucleo_u545 = [
   "dep:cortex-m",
   "cortex-m/critical-section-single-core",
 ]
-esp32s3 = ["dep:esp-hal", "dep:esp-rtos", "dep:esp-bootloader-esp-idf"]
+esp32s3 = [
+  "dep:esp-hal",
+  "esp-hal/esp32s3",
+  "dep:esp-rtos",
+  "esp-rtos/esp32s3",
+  "dep:esp-bootloader-esp-idf",
+  "esp-bootloader-esp-idf/esp32s3",
+]
+esp32s31_zero = [
+  "dep:esp-hal",
+  "esp-hal/esp32s31",
+  "dep:esp-rtos",
+  "esp-rtos/esp32s31",
+  "dep:esp-bootloader-esp-idf",
+  "esp-bootloader-esp-idf/esp32s31",
+]
+esp32s31_zero_n32r32 = ["esp32s31_zero"]
+esp32s31_zero_n16r16 = ["esp32s31_zero"]
 
 # Legacy pico2w WiFi alias (keeps `--features pico2w,wifi` working):
 wifi = [
@@ -45,7 +62,6 @@ storage = [
   "dep:embedded-storage",
   "dep:embedded-storage-async",
   "dep:static_cell",
-  "dep:esp-storage",
   "dep:crc32fast",
 ]
 realtime = ["dep:embassy-embedded-hal", "dep:static_cell"]
@@ -60,14 +76,29 @@ link = [
 pico2w-usb = ["pico2w", "usb", "dep:embassy-usb", "dep:static_cell"]
 nucleo-usb = ["nucleo_u545", "usb", "dep:embassy-usb", "dep:static_cell"]
 esp32s3-usb = ["esp32s3", "usb"]
+esp32s31_zero-usb = ["esp32s31_zero", "usb"]
 
 pico2w-wifi = ["pico2w", "wifi"]
 nucleo-wifi = ["nucleo_u545", "dep:edgelink-w61", "dep:embedded-alloc"]
 esp32s3-wifi = [
   "esp32s3",
   "dep:esp-radio",
+  "esp-radio/esp32s3",
   "esp-rtos/esp-radio",
   "dep:esp-alloc",
+  "esp-alloc/esp32s3",
+  "dep:embassy-net",
+  "dep:static_cell",
+]
+esp32s31_zero-wifi = [
+  "esp32s31_zero",
+  "dep:esp-radio",
+  "esp-radio/esp32s31",
+  "esp-rtos/esp-radio",
+  "esp-rtos/esp-alloc",
+  "dep:esp-alloc",
+  "esp-alloc/esp32s31",
+  "esp-alloc/defmt",
   "dep:embassy-net",
   "dep:static_cell",
 ]
@@ -91,22 +122,51 @@ nucleo-ota = [
 esp32s3-ota = [
   "esp32s3-usb",
   "wdt",
-  "dep:esp-storage",
   "esp-bootloader-esp-idf/embedded-storage",
+  "esp-bootloader-esp-idf/unstable-hal",
+  "dep:ed25519-dalek",
+]
+esp32s31_zero-ota = [
+  "esp32s31_zero-usb",
+  "wdt",
+  "esp-bootloader-esp-idf/embedded-storage",
+  "esp-bootloader-esp-idf/unstable-hal",
   "dep:ed25519-dalek",
 ]
 
 pico2w-trace = ["pico2w-usb", "trace"]
 nucleo-trace = ["nucleo-usb", "trace"]
 esp32s3-trace = ["esp32s3-usb", "trace"]
+esp32s31_zero-trace = ["esp32s31_zero-usb", "trace"]
 
 pico2w-full = ["pico2w-ota", "pico2w-wifi", "power", "multicore", "pico2w-trace"]
 nucleo-full = ["nucleo-ota", "power", "nucleo-trace"]
 esp32s3-full = ["esp32s3-ota", "esp32s3-wifi", "power", "multicore", "esp32s3-trace"]
+esp32s31_zero-full = [
+  "esp32s31_zero-ota",
+  "esp32s31_zero-wifi",
+  "power",
+  "multicore",
+  "esp32s31_zero-trace",
+]
 
 # Volume 2 composite production profiles:
 pico2w-prod = ["pico2w-full", "storage", "forensics", "uid"]
 esp32s3-prod = ["esp32s3-full", "storage", "forensics", "uid"]
+esp32s31_zero_n32r32-prod = [
+  "esp32s31_zero_n32r32",
+  "esp32s31_zero-full",
+  "storage",
+  "forensics",
+  "uid",
+]
+esp32s31_zero_n16r16-prod = [
+  "esp32s31_zero_n16r16",
+  "esp32s31_zero-full",
+  "storage",
+  "forensics",
+  "uid",
+]
 nucleo-prod = ["nucleo-full", "storage", "forensics", "uid"]
 
 [dependencies]
@@ -147,16 +207,14 @@ cyw43-setup = { version = "0.1", default-features = false, features = ["wifi"], 
 edgelink-w61 = { path = "../crates/w61", optional = true }
 embedded-alloc = { version = "0.7.0", default-features = false, features = ["tlsf"], optional = true }
 
-# Xtensa ESP32-S3 HAL & peripherals (never activated by pico2w* or nucleo*):
-esp-hal = { version = "1.2", features = ["esp32s3", "unstable", "defmt"], optional = true }
-esp-rtos = { version = "0.4", features = ["esp32s3", "embassy", "defmt"], optional = true }
-esp-bootloader-esp-idf = { version = "0.6", features = ["esp32s3", "defmt"], optional = true }
-esp-radio = { version = "1.0.0-beta.1", features = ["esp32s3", "unstable", "wifi", "esp-alloc", "defmt"], optional = true }
-esp-alloc = { version = "0.11", features = ["esp32s3"], optional = true }
+# ESP32-S3 (Xtensa) / ESP32-S31-Zero (RISC-V) HAL & peripherals
+# (chip feature selected exclusively by board feature flags above):
+esp-hal = { version = "1.3", features = ["unstable", "defmt"], optional = true }
+esp-rtos = { version = "0.5", features = ["embassy", "defmt"], optional = true }
+esp-bootloader-esp-idf = { version = "0.7", features = ["defmt"], optional = true }
+esp-radio = { version = "1.0.0-rc.0", features = ["unstable", "wifi", "esp-alloc", "defmt"], optional = true }
+esp-alloc = { version = "0.12", optional = true }
 ed25519-dalek = { version = "2", default-features = false, features = ["digest"], optional = true }
-
-[target.'cfg(target_arch = "xtensa")'.dependencies]
-esp-storage = { version = "0.10", features = ["esp32s3", "embedded-storage", "defmt"], optional = true }
 
 [patch.crates-io]
 proc-macro-error2 = { path = "../vendor/proc-macro-error2" }

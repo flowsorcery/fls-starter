@@ -3,7 +3,9 @@
 use embassy_executor::SendSpawner;
 use esp_hal::gpio::{Input, InputConfig, Level, Output, OutputConfig, Pull};
 use esp_hal::timer::timg::TimerGroup;
-use esp_hal::usb::usb_serial_jtag::{UsbSerialJtag, UsbSerialJtagRx, UsbSerialJtagTx};
+use esp_hal::usb::usb_serial_jtag::{
+    Config as UsbConfig, UsbSerialJtag, UsbSerialJtagRx, UsbSerialJtagTx,
+};
 
 use super::start_high_executor;
 
@@ -42,7 +44,7 @@ pub struct TraceIo {
     pub button: ButtonInput,
     /// Four logic-analyzer trace pins.
     pub trace: TracePins,
-    /// Spawner for the `FROM_CPU_INTR1 @ Priority2` high-priority interrupt executor.
+    /// Spawner for the `FROM_CPU_INTR2 @ Priority2` high-priority interrupt executor.
     pub spawner_high: SendSpawner,
     /// USB-Serial-JTAG async RX handle.
     pub console_rx: ConsoleRx,
@@ -53,15 +55,19 @@ pub struct TraceIo {
 /// Alias matching existing chapter `bsp::Io` naming.
 pub use TraceIo as Io;
 
-/// Initialize ESP32-S3 `FROM_CPU_INTR1 @ Priority2`, trace pins (`GPIO5/6/7/15`), USB-Serial-JTAG,
+/// Initialize ESP32-S3 `FROM_CPU_INTR2 @ Priority2`, trace pins (`GPIO5/6/7/15`), USB-Serial-JTAG,
 /// LED, and button.
 pub fn init_trace() -> TraceIo {
     let p = esp_hal::init(esp_hal::Config::default());
     let timg0 = TimerGroup::new(p.TIMG0);
-    esp_rtos::start(timg0.timer0, p.FROM_CPU_INTR0);
+    esp_rtos::start(timg0.timer0);
 
-    let spawner_high = start_high_executor(p.FROM_CPU_INTR1);
-    let (console_rx, console_tx) = UsbSerialJtag::new(p.USB_DEVICE).into_async().split();
+    let spawner_high = start_high_executor(p.FROM_CPU_INTR2);
+    let (console_rx, console_tx) =
+        UsbSerialJtag::new(p.USB_DEVICE, p.GPIO20, p.GPIO19, UsbConfig::default())
+            .expect("init esp32s3 USB Serial/JTAG")
+            .into_async()
+            .split();
 
     TraceIo {
         led: Output::new(p.GPIO4, Level::Low, OutputConfig::default()),

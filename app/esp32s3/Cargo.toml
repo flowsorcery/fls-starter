@@ -16,12 +16,12 @@ embassy-net = { version = "0.9.1", default-features = false, features = ["defmt"
 embassy-sync = { version = "0.8", features = ["defmt"] }
 embassy-time = { version = "0.5", features = ["defmt", "defmt-timestamp-uptime", "tick-hz-1_000_000", "generic-queue-16"] }
 embedded-io-async = "0.7"
-esp-backtrace = { version = "0.20", features = ["esp32s3", "panic-handler", "defmt"] }
-esp-bootloader-esp-idf = { version = "0.6", features = ["esp32s3"] }
-esp-hal = { version = "1.2", features = ["esp32s3", "unstable", "defmt"] }
-esp-println = { version = "0.18", features = ["esp32s3", "defmt-espflash"] }
-esp-radio = { version = "1.0.0-beta.1", features = ["esp32s3", "unstable", "wifi", "esp-alloc", "defmt"] }
-esp-rtos = { version = "0.4", features = ["esp32s3", "embassy", "esp-radio", "defmt"] }
+esp-backtrace = { version = "0.21", features = ["esp32s3", "panic-handler", "defmt"] }
+esp-bootloader-esp-idf = { version = "0.7", features = ["esp32s3"] }
+esp-hal = { version = "1.3", features = ["esp32s3", "unstable", "defmt"] }
+esp-println = { version = "0.19", features = ["esp32s3", "defmt-espflash"] }
+esp-radio = { version = "1.0.0-rc.0", features = ["esp32s3", "unstable", "wifi", "esp-alloc", "defmt"] }
+esp-rtos = { version = "0.5", features = ["esp32s3", "embassy", "esp-radio", "defmt"] }
 rust-mqtt = { version = "0.6", default-features = false, features = ["v5", "bump", "defmt"] }
 static_cell = "2"
 

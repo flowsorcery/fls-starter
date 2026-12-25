@@ -3,10 +3,10 @@
 use core::ops::Range;
 use esp_hal::gpio::{Input, InputConfig, Level, Output, OutputConfig, Pull};
 use esp_hal::timer::timg::TimerGroup;
-use esp_storage::FlashStorage;
 use static_cell::StaticCell;
 
 use super::{init_flash_mutex, SharedEspFlash, SharedEspFlashMutex};
+use crate::esp_flash::EspFlashNor;
 use crate::storage::make_kv_and_smcb_partitions;
 pub use crate::storage::{PartitionAsyncFlash, SmcbPolicySlot};
 pub use fls_board_contracts::storage::{FlashPartitionMap, ESP32S3_FLASH_MAP};
@@ -69,9 +69,9 @@ pub fn init_storage() -> StorageIo {
         .expect("valid esp32s3 flash layout");
     let p = esp_hal::init(esp_hal::Config::default());
     let timg0 = TimerGroup::new(p.TIMG0);
-    esp_rtos::start(timg0.timer0, p.FROM_CPU_INTR0);
+    esp_rtos::start(timg0.timer0);
 
-    let flash_mutex = init_flash_mutex(FlashStorage::new(p.FLASH), &FLASH_CELL);
+    let flash_mutex = init_flash_mutex(EspFlashNor::new(p.FLASH), &FLASH_CELL);
     let (kv, smcb) = partitions_from_mutex(flash_mutex);
 
     StorageIo {

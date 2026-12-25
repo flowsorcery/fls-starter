@@ -17,12 +17,12 @@
 //!   - `17-profiling`: `GPIO5` (`d0_isr`), `GPIO6` (`d1_fast`), `GPIO7` (`d2_machine`), `GPIO15` (`d3_telemetry`)
 //!   - `19-full-system`: `GPIO5` (`d3_fast`, APP core), `GPIO6` (`d2_supervisor`, PRO core)
 //! - Timers & interrupts:
-//!   - Default profiles: `TIMG0.timer0` + `FROM_CPU_INTR0` for `esp_rtos::start(...)`
-//!   - Watchdog profiles (`14-watchdogs`, `16-ota`, `19-full-system`): `TIMG1.timer0` + `FROM_CPU_INTR0`
+//!   - Default profiles: `TIMG0.timer0` for `esp_rtos::start(...)`
+//!   - Watchdog profiles (`14-watchdogs`, `16-ota`, `19-full-system`): `TIMG1.timer0`
 //!     for `esp_rtos::start(...)`, dedicating `TIMG0` MWDT (`Wdt<TIMG0>`) as `WatchdogHandle` (8 s)
-//!   - High-priority `InterruptExecutor<1>`: `FROM_CPU_INTR1 @ Priority::Priority2` (`14-watchdogs`, `17-profiling`)
-//!   - Dual-core APP core (`start_second_core`): `CPU_CTRL` + `FROM_CPU_INTR1`, `InterruptExecutor<2>` on
-//!     `FROM_CPU_INTR2 @ Priority::Priority2` (`15-multicore`, `19-full-system`)
+//!   - High-priority `InterruptExecutor<2>`: `FROM_CPU_INTR2 @ Priority::Priority2` (`14-watchdogs`, `17-profiling`)
+//!   - Dual-core APP core (`start_second_core`): `CPU_CTRL` (IPC uses reserved `FROM_CPU_INTR0`/`1`),
+//!     `InterruptExecutor<2>` on `FROM_CPU_INTR2 @ Priority::Priority2` (`15-multicore`, `19-full-system`)
 
 #[cfg(feature = "forensics")]
 pub mod forensics;
@@ -189,7 +189,7 @@ impl BatteryAdc {
     pub fn read_mv(&mut self) -> u16 {
         let mut sum: u32 = 0;
         for _ in 0..4 {
-            sum += self.adc.read_blocking(&mut self.pin) as u32;
+            sum += self.adc.read_blocking(&mut self.pin).unwrap_or(0) as u32;
         }
         let pin_mv = sum / 4;
         (pin_mv * 2) as u16
@@ -247,7 +247,7 @@ pub fn read_hw_reset_cause() -> crate::forensics::ResetCause {
 }
 
 #[cfg(feature = "storage")]
-pub(crate) type SharedEspFlash = esp_storage::FlashStorage<'static>;
+pub(crate) type SharedEspFlash = crate::esp_flash::EspFlashNor;
 #[cfg(feature = "storage")]
 pub(crate) type SharedEspFlashMutex = BlockingMutex<NoopRawMutex, RefCell<SharedEspFlash>>;
 
@@ -299,10 +299,10 @@ pub(crate) fn init_timg0_wdt(
 ))]
 struct HighExecSlot {
     init: AtomicBool,
-    cell: UnsafeCell<MaybeUninit<InterruptExecutor<1>>>,
+    cell: UnsafeCell<MaybeUninit<InterruptExecutor<2>>>,
 }
 
-// SAFETY: Claimed at most once at startup via `init` before any `FROM_CPU_INTR1` ISR fires.
+// SAFETY: Claimed at most once at startup via `init` before any `FROM_CPU_INTR2` ISR fires.
 #[cfg(any(
     feature = "wdt",
     feature = "esp32s3-trace",
@@ -325,7 +325,7 @@ static EXECUTOR_HIGH: HighExecSlot = HighExecSlot {
     feature = "esp32s3-trace",
     all(feature = "esp32s3-usb", feature = "trace")
 ))]
-pub(crate) fn start_high_executor(intr1: peripherals::FROM_CPU_INTR1<'static>) -> SendSpawner {
+pub(crate) fn start_high_executor(intr2: peripherals::FROM_CPU_INTR2<'static>) -> SendSpawner {
     assert!(
         EXECUTOR_HIGH
             .init
@@ -336,7 +336,7 @@ pub(crate) fn start_high_executor(intr1: peripherals::FROM_CPU_INTR1<'static>) -
     // SAFETY: `EXECUTOR_HIGH` was atomically claimed once above before enabling the interrupt.
     let exec_high = unsafe {
         let ptr = EXECUTOR_HIGH.cell.get();
-        (*ptr).write(InterruptExecutor::new(intr1));
+        (*ptr).write(InterruptExecutor::new(intr2));
         (*ptr).assume_init_mut()
     };
     exec_high.start(Priority::Priority2)
@@ -393,7 +393,7 @@ pub(crate) fn init_wifi_net<const N: usize>(
 pub async fn init(_spawner: Spawner) -> BoardPeripherals {
     let p = esp_hal::init(esp_hal::Config::default());
     let timg0 = esp_hal::timer::timg::TimerGroup::new(p.TIMG0);
-    esp_rtos::start(timg0.timer0, p.FROM_CPU_INTR0);
+    esp_rtos::start(timg0.timer0);
 
     let i2c = I2c::new(
         p.I2C0,

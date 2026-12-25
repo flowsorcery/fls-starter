@@ -8,13 +8,16 @@ use esp_bootloader_esp_idf::partitions::PARTITION_TABLE_MAX_LEN;
 use esp_hal::analog::adc::{Adc, AdcCalCurve, AdcConfig, Attenuation};
 use esp_hal::gpio::{Input, InputConfig, Level, Output, OutputConfig, Pull};
 use esp_hal::i2c::master::{Config as I2cConfig, I2c};
-use esp_hal::peripherals::{ADC1, CPU_CTRL, FROM_CPU_INTR1, FROM_CPU_INTR2, TIMG0};
+use esp_hal::peripherals::{ADC1, CPU_CTRL, FROM_CPU_INTR2, TIMG0};
 use esp_hal::time::Rate;
 use esp_hal::timer::timg::{TimerGroup, Wdt};
-use esp_hal::usb::usb_serial_jtag::{UsbSerialJtag, UsbSerialJtagRx, UsbSerialJtagTx};
+use esp_hal::usb::usb_serial_jtag::{
+    Config as UsbConfig, UsbSerialJtag, UsbSerialJtagRx, UsbSerialJtagTx,
+};
 use esp_radio::wifi::{Interface as WifiInterface, WifiController};
-use esp_storage::FlashStorage;
 use static_cell::StaticCell;
+
+use crate::esp_flash::EspFlashNor;
 
 #[cfg(feature = "forensics")]
 use super::forensics::{self, CrashRecord, ResetCause};
@@ -58,10 +61,10 @@ static NET_RESOURCES: StaticCell<StackResources<4>> = StaticCell::new();
 #[cfg(feature = "storage")]
 static FLASH_CELL: StaticCell<SharedEspFlashMutex> = StaticCell::new();
 
-/// Multicore-safe ESP-IDF OTA trial-boot commit handle (`multicore_auto_park()`).
+/// Multicore-safe ESP-IDF OTA trial-boot commit handle (`MultiCoreStrategy::AutoPark`).
 pub struct OtaFlash {
     #[cfg(not(feature = "storage"))]
-    flash: FlashStorage<'static>,
+    flash: EspFlashNor,
     #[cfg(feature = "storage")]
     flash: &'static SharedEspFlashMutex,
 }
@@ -72,7 +75,7 @@ impl OtaFlash {
         let mut pt_buf = [0u8; PARTITION_TABLE_MAX_LEN];
         #[cfg(not(feature = "storage"))]
         {
-            let Ok(mut ota) = OtaUpdater::new(&mut self.flash, &mut pt_buf) else {
+            let Ok(mut ota) = OtaUpdater::new(self.flash.as_raw_mut(), &mut pt_buf) else {
                 return false;
             };
             if matches!(ota.current_ota_state(), Ok(OtaImageState::PendingVerify)) {
@@ -84,7 +87,7 @@ impl OtaFlash {
         #[cfg(feature = "storage")]
         self.flash.lock(|cell| {
             let mut flash = cell.borrow_mut();
-            let Ok(mut ota) = OtaUpdater::new(&mut flash, &mut pt_buf) else {
+            let Ok(mut ota) = OtaUpdater::new(flash.as_raw_mut(), &mut pt_buf) else {
                 return false;
             };
             if matches!(ota.current_ota_state(), Ok(OtaImageState::PendingVerify)) {
@@ -124,8 +127,6 @@ pub struct ProCoreIo {
     pub console_tx: ConsoleTx,
     /// `CPU_CTRL` token for `esp_rtos::start_second_core`.
     pub cpu_ctrl: CPU_CTRL<'static>,
-    /// `FROM_CPU_INTR1` token for `esp_rtos::start_second_core`.
-    pub intr1: FROM_CPU_INTR1<'static>,
     /// Human-readable reset cause captured at startup.
     pub reset_cause: &'static str,
     /// Previous supervisor state code preserved across warm resets in `.noinit` RAM.
@@ -186,7 +187,7 @@ pub fn init_full_with_creds(ssid: &str, pass: &str) -> (ProCoreIo, AppCoreIo) {
     let p = esp_hal::init(esp_hal::Config::default());
 
     let timg1 = TimerGroup::new(p.TIMG1);
-    esp_rtos::start(timg1.timer0, p.FROM_CPU_INTR0);
+    esp_rtos::start(timg1.timer0);
 
     let wdt = init_timg0_wdt(p.TIMG0);
     let (controller, net_runner, stack) = init_wifi_net(p.WIFI, ssid, pass, &NET_RESOURCES);
@@ -201,23 +202,25 @@ pub fn init_full_with_creds(ssid: &str, pass: &str) -> (ProCoreIo, AppCoreIo) {
     .into_async();
 
     let mut adc_cfg = AdcConfig::new();
-    let adc_pin =
-        adc_cfg.enable_pin_with_cal::<_, AdcCalCurve<ADC1<'static>>>(p.GPIO1, Attenuation::_11dB);
-    let adc = Adc::new(p.ADC1, adc_cfg);
-    let (console_rx, console_tx) = UsbSerialJtag::new(p.USB_DEVICE).into_async().split();
+    let adc_pin = adc_cfg
+        .enable_pin_with_cal::<_, AdcCalCurve<ADC1<'static>>>(p.GPIO1, Attenuation::_11dB)
+        .expect("enable esp32s3 adc1 calibration");
+    let adc = Adc::new(p.ADC1, adc_cfg).expect("init esp32s3 adc1");
+    let (console_rx, console_tx) =
+        UsbSerialJtag::new(p.USB_DEVICE, p.GPIO20, p.GPIO19, UsbConfig::default())
+            .expect("init esp32s3 USB Serial/JTAG")
+            .into_async()
+            .split();
 
     #[cfg(feature = "storage")]
     let (ota, kv, smcb) = {
-        let flash_mutex = init_flash_mutex(
-            FlashStorage::new(p.FLASH).multicore_auto_park(),
-            &FLASH_CELL,
-        );
+        let flash_mutex = init_flash_mutex(EspFlashNor::new(p.FLASH), &FLASH_CELL);
         let (kv, smcb) = storage::partitions_from_mutex(flash_mutex);
         (OtaFlash { flash: flash_mutex }, kv, smcb)
     };
     #[cfg(not(feature = "storage"))]
     let ota = OtaFlash {
-        flash: FlashStorage::new(p.FLASH).multicore_auto_park(),
+        flash: EspFlashNor::new(p.FLASH),
     };
 
     (
@@ -235,7 +238,6 @@ pub fn init_full_with_creds(ssid: &str, pass: &str) -> (ProCoreIo, AppCoreIo) {
             console_rx,
             console_tx,
             cpu_ctrl: p.CPU_CTRL,
-            intr1: p.FROM_CPU_INTR1,
             reset_cause,
             prev_state_code,
             #[cfg(feature = "uid")]

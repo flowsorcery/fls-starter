@@ -30,12 +30,13 @@ pub use PowerIo as Io;
 pub fn init_power() -> PowerIo {
     let p = esp_hal::init(esp_hal::Config::default());
     let timg0 = esp_hal::timer::timg::TimerGroup::new(p.TIMG0);
-    esp_rtos::start(timg0.timer0, p.FROM_CPU_INTR0);
+    esp_rtos::start(timg0.timer0);
 
     let mut adc_cfg = AdcConfig::new();
-    let pin =
-        adc_cfg.enable_pin_with_cal::<_, AdcCalCurve<ADC1<'static>>>(p.GPIO1, Attenuation::_11dB);
-    let adc = Adc::new(p.ADC1, adc_cfg);
+    let pin = adc_cfg
+        .enable_pin_with_cal::<_, AdcCalCurve<ADC1<'static>>>(p.GPIO1, Attenuation::_11dB)
+        .expect("enable esp32s3 adc1 calibration");
+    let adc = Adc::new(p.ADC1, adc_cfg).expect("init esp32s3 adc1");
 
     PowerIo {
         led: Output::new(p.GPIO4, Level::Low, OutputConfig::default()),

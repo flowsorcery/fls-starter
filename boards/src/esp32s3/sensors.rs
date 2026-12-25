@@ -55,7 +55,7 @@ pub use SensorsIo as Io;
 pub fn init_sensors() -> SensorsIo {
     let p = esp_hal::init(esp_hal::Config::default());
     let timg0 = esp_hal::timer::timg::TimerGroup::new(p.TIMG0);
-    esp_rtos::start(timg0.timer0, p.FROM_CPU_INTR0);
+    esp_rtos::start(timg0.timer0);
 
     let i2c = I2c::new(
         p.I2C0,

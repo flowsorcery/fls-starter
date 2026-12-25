@@ -1,0 +1,9 @@
+# ESP-IDF Partition Table — Waveshare ESP32-S31-Zero N32R32 (32 MiB flash)
+# Matches fls_board_contracts::storage::ESP32S31_ZERO_N32R32_FLASH_MAP byte-for-byte.
+# Name,   Type, SubType, Offset,     Size,       Flags
+otadata,  data, ota,     0x0000D000, 0x00002000,
+phy_init, data, phy,     0x0000F000, 0x00001000,
+ota_0,    app,  ota_0,   0x00010000, 0x00F00000,
+ota_1,    app,  ota_1,   0x00F10000, 0x00F00000,
+kv,       data, nvs,     0x01F00000, 0x00080000,
+smcb,     data, spiffs,  0x01F80000, 0x00080000,

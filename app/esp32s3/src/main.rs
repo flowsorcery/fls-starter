@@ -44,7 +44,7 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::{Channel, Receiver, Sender};
 use embassy_sync::signal::Signal;
 use embassy_time::{with_timeout, Duration, Instant, Ticker, Timer};
-use embedded_io_async::{Read, Write};
+use embedded_io_async::Write;
 use esp_backtrace as _;
 use esp_hal as _;
 use esp_println as _;
@@ -893,9 +893,9 @@ async fn wdt_task(mut wdt: bsp::WatchdogHandle) {
 
 async fn write_cli(tx: &mut bsp::ConsoleTx, data: &[u8]) {
     let _ = tx.write_all(data).await;
-    let _ = tx.flush().await;
+    let _ = tx.flush_async().await;
     if !data.is_empty() && data.len().is_multiple_of(64) {
-        let _ = tx.flush().await;
+        let _ = tx.flush_async().await;
     }
 }
 
@@ -919,7 +919,7 @@ async fn console_task(
     .await;
 
     loop {
-        match select(rx.read(&mut pkt), tap_rx.receive()).await {
+        match select(rx.read_async(&mut pkt), tap_rx.receive()).await {
             Either::First(Ok(n)) => {
                 for &b in &pkt[..n] {
                     match b {

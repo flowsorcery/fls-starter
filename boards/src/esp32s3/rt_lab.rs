@@ -11,10 +11,12 @@ use esp_hal::ledc::timer::{self, Timer as LedcTimer, TimerIFace};
 use esp_hal::ledc::{LSGlobalClkSource, Ledc, LowSpeed};
 use esp_hal::peripherals::{ADC1, GPIO3, TIMG0};
 #[cfg(feature = "multicore")]
-use esp_hal::peripherals::{CPU_CTRL, FROM_CPU_INTR1, FROM_CPU_INTR2};
+use esp_hal::peripherals::{CPU_CTRL, FROM_CPU_INTR2};
 use esp_hal::time::Rate;
 use esp_hal::timer::timg::{TimerGroup, Wdt};
-use esp_hal::usb::usb_serial_jtag::{UsbSerialJtag, UsbSerialJtagRx, UsbSerialJtagTx};
+use esp_hal::usb::usb_serial_jtag::{
+    Config as UsbConfig, UsbSerialJtag, UsbSerialJtagRx, UsbSerialJtagTx,
+};
 use static_cell::StaticCell;
 
 #[cfg(not(feature = "multicore"))]
@@ -170,13 +172,10 @@ pub struct RtLabIo {
     /// `CPU_CTRL` token for `esp_rtos::start_second_core` (`multicore`).
     #[cfg(feature = "multicore")]
     pub cpu_ctrl: CPU_CTRL<'static>,
-    /// `FROM_CPU_INTR1` token for `esp_rtos::start_second_core` (`multicore`).
-    #[cfg(feature = "multicore")]
-    pub intr1: FROM_CPU_INTR1<'static>,
     /// `FROM_CPU_INTR2` token for APP-core `InterruptExecutor<2>` (`multicore`).
     #[cfg(feature = "multicore")]
     pub intr2: FROM_CPU_INTR2<'static>,
-    /// Spawner for `FROM_CPU_INTR1 @ Priority2` when `multicore` is not enabled.
+    /// Spawner for `FROM_CPU_INTR2 @ Priority2` when `multicore` is not enabled.
     #[cfg(not(feature = "multicore"))]
     pub spawner_high: SendSpawner,
 }
@@ -216,7 +215,7 @@ pub fn init_rt_lab() -> RtLabIo {
     let p = esp_hal::init(esp_hal::Config::default());
 
     let timg1 = TimerGroup::new(p.TIMG1);
-    esp_rtos::start(timg1.timer0, p.FROM_CPU_INTR0);
+    esp_rtos::start(timg1.timer0);
 
     let wdt = init_timg0_wdt(p.TIMG0);
 
@@ -242,14 +241,21 @@ pub fn init_rt_lab() -> RtLabIo {
     .expect("configure esp32s3 ledc channel");
 
     let mut adc_cfg = AdcConfig::new();
-    let adc_ch =
-        adc_cfg.enable_pin_with_cal::<_, AdcCalCurve<ADC1<'static>>>(p.GPIO3, Attenuation::_11dB);
-    let adc = Adc::new(p.ADC1, adc_cfg).into_async();
+    let adc_ch = adc_cfg
+        .enable_pin_with_cal::<_, AdcCalCurve<ADC1<'static>>>(p.GPIO3, Attenuation::_11dB)
+        .expect("enable esp32s3 adc1 calibration");
+    let adc = Adc::new(p.ADC1, adc_cfg)
+        .expect("init esp32s3 adc1")
+        .into_async();
 
-    let (console_rx, console_tx) = UsbSerialJtag::new(p.USB_DEVICE).into_async().split();
+    let (console_rx, console_tx) =
+        UsbSerialJtag::new(p.USB_DEVICE, p.GPIO20, p.GPIO19, UsbConfig::default())
+            .expect("init esp32s3 USB Serial/JTAG")
+            .into_async()
+            .split();
 
     #[cfg(not(feature = "multicore"))]
-    let spawner_high = start_high_executor(p.FROM_CPU_INTR1);
+    let spawner_high = start_high_executor(p.FROM_CPU_INTR2);
 
     RtLabIo {
         led: Output::new(p.GPIO4, Level::Low, OutputConfig::default()),
@@ -269,8 +275,6 @@ pub fn init_rt_lab() -> RtLabIo {
         d3_fast: Output::new(p.GPIO15, Level::Low, OutputConfig::default()),
         #[cfg(feature = "multicore")]
         cpu_ctrl: p.CPU_CTRL,
-        #[cfg(feature = "multicore")]
-        intr1: p.FROM_CPU_INTR1,
         #[cfg(feature = "multicore")]
         intr2: p.FROM_CPU_INTR2,
         #[cfg(not(feature = "multicore"))]

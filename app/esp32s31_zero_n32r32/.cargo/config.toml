@@ -1,0 +1,13 @@
+[target.riscv32imafc-unknown-none-elf]
+runner = "espflash flash --monitor --log-format defmt --chip esp32s31 --flash-size 32mb --partition-table partitions.csv"
+rustflags = [
+    "-C", "force-frame-pointers",
+    "-C", "link-arg=-Tlinkall.x",
+    "-C", "link-arg=-Tdefmt.x",
+]
+
+[build]
+target = "riscv32imafc-unknown-none-elf"
+
+[env]
+DEFMT_LOG = "info"

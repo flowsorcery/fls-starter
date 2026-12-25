@@ -1,7 +1,9 @@
 //! Chapters 10 & 18 USB-Serial-JTAG console profile for ESP32-S3.
 
 use esp_hal::gpio::{Input, InputConfig, Level, Output, OutputConfig, Pull};
-use esp_hal::usb::usb_serial_jtag::{UsbSerialJtag, UsbSerialJtagRx, UsbSerialJtagTx};
+use esp_hal::usb::usb_serial_jtag::{
+    Config as UsbConfig, UsbSerialJtag, UsbSerialJtagRx, UsbSerialJtagTx,
+};
 
 pub use super::system_reset;
 
@@ -36,9 +38,13 @@ pub use UsbIo as Io;
 pub fn init_usb() -> UsbIo {
     let p = esp_hal::init(esp_hal::Config::default());
     let timg0 = esp_hal::timer::timg::TimerGroup::new(p.TIMG0);
-    esp_rtos::start(timg0.timer0, p.FROM_CPU_INTR0);
+    esp_rtos::start(timg0.timer0);
 
-    let (console_rx, console_tx) = UsbSerialJtag::new(p.USB_DEVICE).into_async().split();
+    let (console_rx, console_tx) =
+        UsbSerialJtag::new(p.USB_DEVICE, p.GPIO20, p.GPIO19, UsbConfig::default())
+            .expect("init esp32s3 USB Serial/JTAG")
+            .into_async()
+            .split();
 
     UsbIo {
         led: Output::new(p.GPIO4, Level::Low, OutputConfig::default()),

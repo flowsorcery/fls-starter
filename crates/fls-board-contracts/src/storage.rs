@@ -303,8 +303,88 @@ pub const NUCLEO_U545_FLASH_MAP: FlashPartitionMap = FlashPartitionMap {
     },
 };
 
+/// Waveshare ESP32-S31-Zero N16R16 16 MiB flash layout (`4096` B erase sectors,
+/// 64 KiB MMU-page aligned OTA A/B, KV, and `.smcb` slots).
+pub const ESP32S31_ZERO_N16R16_FLASH_MAP: FlashPartitionMap = FlashPartitionMap {
+    board: "esp32s31_zero_n16r16",
+    flash_size: 16 * 1024 * 1024,
+    erase_size: 4096,
+    write_size: 4,
+    bootloader: PartitionSpan {
+        name: "bootloader",
+        offset: 0x0000_0000,
+        size: 0x0000_D000,
+    },
+    state: PartitionSpan {
+        name: "state",
+        offset: 0x0000_D000,
+        size: 0x0000_2000,
+    },
+    active: PartitionSpan {
+        name: "active",
+        offset: 0x0001_0000,
+        size: 0x0070_0000,
+    },
+    dfu: PartitionSpan {
+        name: "dfu",
+        offset: 0x0071_0000,
+        size: 0x0070_0000,
+    },
+    kv: PartitionSpan {
+        name: "kv",
+        offset: 0x00F0_0000,
+        size: 0x0008_0000,
+    },
+    smcb: PartitionSpan {
+        name: "smcb",
+        offset: 0x00F8_0000,
+        size: 0x0008_0000,
+    },
+};
+
+/// Waveshare ESP32-S31-Zero N32R32 32 MiB flash layout (`4096` B erase sectors,
+/// 64 KiB MMU-page aligned OTA A/B, KV, and `.smcb` slots).
+pub const ESP32S31_ZERO_N32R32_FLASH_MAP: FlashPartitionMap = FlashPartitionMap {
+    board: "esp32s31_zero_n32r32",
+    flash_size: 32 * 1024 * 1024,
+    erase_size: 4096,
+    write_size: 4,
+    bootloader: PartitionSpan {
+        name: "bootloader",
+        offset: 0x0000_0000,
+        size: 0x0000_D000,
+    },
+    state: PartitionSpan {
+        name: "state",
+        offset: 0x0000_D000,
+        size: 0x0000_2000,
+    },
+    active: PartitionSpan {
+        name: "active",
+        offset: 0x0001_0000,
+        size: 0x00F0_0000,
+    },
+    dfu: PartitionSpan {
+        name: "dfu",
+        offset: 0x00F1_0000,
+        size: 0x00F0_0000,
+    },
+    kv: PartitionSpan {
+        name: "kv",
+        offset: 0x01F0_0000,
+        size: 0x0008_0000,
+    },
+    smcb: PartitionSpan {
+        name: "smcb",
+        offset: 0x01F8_0000,
+        size: 0x0008_0000,
+    },
+};
+
 const _: () = {
     assert!(PICO2W_FLASH_MAP.assert_layout().is_ok());
     assert!(ESP32S3_FLASH_MAP.assert_layout().is_ok());
+    assert!(ESP32S31_ZERO_N16R16_FLASH_MAP.assert_layout().is_ok());
+    assert!(ESP32S31_ZERO_N32R32_FLASH_MAP.assert_layout().is_ok());
     assert!(NUCLEO_U545_FLASH_MAP.assert_layout().is_ok());
 };

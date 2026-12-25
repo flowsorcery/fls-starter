@@ -3,10 +3,68 @@ use fls_board_contracts::forensics::{
 };
 use fls_board_contracts::link::{decode_frame, encode_frame, LinkError};
 use fls_board_contracts::storage::{
-    FlashPartitionMap, LayoutError, PartitionSpan, ESP32S3_FLASH_MAP, NUCLEO_U545_FLASH_MAP,
-    PICO2W_FLASH_MAP,
+    FlashPartitionMap, LayoutError, PartitionSpan, ESP32S31_ZERO_N16R16_FLASH_MAP,
+    ESP32S31_ZERO_N32R32_FLASH_MAP, ESP32S3_FLASH_MAP, NUCLEO_U545_FLASH_MAP, PICO2W_FLASH_MAP,
 };
 use fls_board_contracts::uid::ChipUid;
+
+const MMU_PAGE_SIZE: u32 = 0x1_0000; // 64 KiB MMU page alignment on ESP32-S31
+
+#[test]
+fn esp32s31_zero_n16r16_and_n32r32_maps_are_64k_aligned_and_in_bounds() {
+    let cases = [
+        (
+            "esp32s31_zero_n16r16",
+            ESP32S31_ZERO_N16R16_FLASH_MAP,
+            16 * 1024 * 1024u32,
+            0x00F0_0000u32,
+        ),
+        (
+            "esp32s31_zero_n32r32",
+            ESP32S31_ZERO_N32R32_FLASH_MAP,
+            32 * 1024 * 1024u32,
+            0x01F0_0000u32,
+        ),
+    ];
+
+    for (expected_board, map, expected_flash, expected_kv_offset) in cases {
+        assert_eq!(map.board, expected_board);
+        assert_eq!(map.flash_size, expected_flash);
+        assert_eq!(map.erase_size, 4096);
+        assert_eq!(map.write_size, 4);
+        assert_eq!(
+            map.assert_layout(),
+            Ok(()),
+            "flash map for {expected_board} failed assert_layout"
+        );
+        // Bootloader region covers the ESP-IDF partition table at 0x8000, and
+        // otadata ends before phy_init (0xF000..0x10000).
+        assert!(map.bootloader.end().unwrap() >= 0x0000_9000);
+        assert!(map.state.end().unwrap() <= 0x0000_F000);
+        // OTA A/B, KV, and .smcb slots must all be 64 KiB MMU-page aligned.
+        for span in [map.active, map.dfu, map.kv, map.smcb] {
+            assert_eq!(
+                span.offset % MMU_PAGE_SIZE,
+                0,
+                "{expected_board} partition {} offset {:#x} not 64 KiB aligned",
+                span.name,
+                span.offset
+            );
+            assert_eq!(
+                span.size % MMU_PAGE_SIZE,
+                0,
+                "{expected_board} partition {} size {:#x} not 64 KiB aligned",
+                span.name,
+                span.size
+            );
+            assert!(span.end().unwrap() <= expected_flash);
+        }
+        assert_eq!(map.active.size, map.dfu.size);
+        assert_eq!(map.kv.offset, expected_kv_offset);
+        assert!(map.kv.sector_count(map.erase_size) >= 2);
+        assert!(map.smcb.sector_count(map.erase_size) >= 1);
+    }
+}
 
 #[test]
 fn all_three_board_flash_maps_pass_assert_layout() {

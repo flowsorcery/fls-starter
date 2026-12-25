@@ -1,8 +1,9 @@
 //! Extended Volume 2 Board Support Package: one codebase, three targets.
 //!
-//! Exactly one board feature (`pico2w`, `esp32s3`, or `nucleo_u545`) must be
-//! enabled; `compile_error!` guards below turn missing or conflicting board
-//! selections into an immediate compile failure.
+//! Exactly one board feature (`pico2w`, `esp32s3`, `esp32s31_zero_n32r32`,
+//! `esp32s31_zero_n16r16`, or `nucleo_u545`) must be enabled; `compile_error!`
+//! guards below turn missing or conflicting board selections into an immediate
+//! compile failure.
 //!
 //! # Capability Profiles
 //! - Base API at the crate root (Book 1 Chapters 4–8): [`Board::init`], [`Board::target_name`],
@@ -18,7 +19,8 @@
 //!   - `link` (`link`) — framed COBS + CRC32 async UART board-to-board / host-peer link
 //!   - `lab` (`usb` + `sensors` + `wdt` + optional `power`, `storage`, `forensics`, `uid`, `link`, `trace`) — zero-heap combined bench profile
 //!   - `rt_lab` (`usb` + `realtime` + `wdt` + optional `trace`, `multicore`) — zero-heap real-time loopback bench profile
-//!   - `pico2w-prod`, `esp32s3-prod`, `nucleo-prod` (+ `nucleo-wifi`) composite production suites.
+//!   - `pico2w-prod`, `esp32s3-prod`, `esp32s31_zero_n32r32-prod`, `esp32s31_zero_n16r16-prod`,
+//!     `nucleo-prod` (+ `nucleo-wifi`) composite production suites.
 
 #![no_std]
 #![warn(missing_docs)]
@@ -34,6 +36,19 @@ pub mod pico2w;
 #[cfg(feature = "esp32s3")]
 pub mod esp32s3;
 
+#[cfg(feature = "esp32s31_zero")]
+pub mod esp32s31_zero;
+
+#[cfg(all(
+    any(feature = "esp32s3", feature = "esp32s31_zero"),
+    any(
+        feature = "storage",
+        feature = "esp32s3-ota",
+        feature = "esp32s31_zero-ota"
+    )
+))]
+pub(crate) mod esp_flash;
+
 #[cfg(feature = "nucleo_u545")]
 pub mod nucleo_u545;
 
@@ -45,28 +60,60 @@ pub mod uid;
 
 // ─── Compile-time guards: exactly one board & valid capability combinations ──
 
-#[cfg(not(any(feature = "pico2w", feature = "esp32s3", feature = "nucleo_u545")))]
-compile_error!("select exactly one board feature: pico2w | esp32s3 | nucleo_u545");
+#[cfg(not(any(
+    feature = "pico2w",
+    feature = "esp32s3",
+    feature = "esp32s31_zero",
+    feature = "nucleo_u545"
+)))]
+compile_error!(
+    "select exactly one board feature: pico2w | esp32s3 | esp32s31_zero_n32r32 | esp32s31_zero_n16r16 | nucleo_u545"
+);
 
 #[cfg(any(
     all(feature = "pico2w", feature = "esp32s3"),
+    all(feature = "pico2w", feature = "esp32s31_zero"),
     all(feature = "pico2w", feature = "nucleo_u545"),
+    all(feature = "esp32s3", feature = "esp32s31_zero"),
     all(feature = "esp32s3", feature = "nucleo_u545"),
+    all(feature = "esp32s31_zero", feature = "nucleo_u545"),
 ))]
 compile_error!("multiple board features enabled — select only one");
 
+#[cfg(all(
+    feature = "esp32s31_zero",
+    not(any(feature = "esp32s31_zero_n32r32", feature = "esp32s31_zero_n16r16"))
+))]
+compile_error!(
+    "select an ESP32-S31-Zero SKU feature: esp32s31_zero_n32r32 | esp32s31_zero_n16r16"
+);
+
+#[cfg(all(feature = "esp32s31_zero_n32r32", feature = "esp32s31_zero_n16r16"))]
+compile_error!("multiple ESP32-S31-Zero SKU features enabled — select only one");
+
+#[cfg(all(
+    feature = "esp32s31_zero",
+    any(feature = "sensors", feature = "realtime", feature = "link")
+))]
+compile_error!(
+    "esp32s31_zero implements the *-prod shadow stack only (Option 3A); sensors, realtime, and link are not supported"
+);
+
 #[cfg(all(feature = "wifi", not(feature = "pico2w")))]
-compile_error!("the `wifi` feature is a legacy alias for `pico2w`; use `nucleo-wifi` or `esp32s3-wifi` instead");
+compile_error!("the `wifi` feature is a legacy alias for `pico2w`; use `nucleo-wifi`, `esp32s3-wifi`, or `esp32s31_zero-wifi` instead");
 
 #[cfg(all(
     feature = "usb",
     not(any(
         feature = "pico2w-usb",
         feature = "nucleo-usb",
-        feature = "esp32s3-usb"
+        feature = "esp32s3-usb",
+        feature = "esp32s31_zero-usb",
     ))
 ))]
-compile_error!("select a board-qualified USB profile: pico2w-usb | nucleo-usb | esp32s3-usb");
+compile_error!(
+    "select a board-qualified USB profile: pico2w-usb | nucleo-usb | esp32s3-usb | esp32s31_zero-usb"
+);
 
 #[cfg(all(
     feature = "trace",
@@ -74,13 +121,15 @@ compile_error!("select a board-qualified USB profile: pico2w-usb | nucleo-usb | 
         feature = "pico2w-trace",
         feature = "nucleo-trace",
         feature = "esp32s3-trace",
+        feature = "esp32s31_zero-trace",
         feature = "pico2w-usb",
         feature = "nucleo-usb",
         feature = "esp32s3-usb",
+        feature = "esp32s31_zero-usb",
     ))
 ))]
 compile_error!(
-    "select a board-qualified trace profile: pico2w-trace | nucleo-trace | esp32s3-trace (or pair `trace` with `*-usb`)"
+    "select a board-qualified trace profile: pico2w-trace | nucleo-trace | esp32s3-trace | esp32s31_zero-trace (or pair `trace` with `*-usb`)"
 );
 
 // ─── Active-board capability profile re-exports (top-level & `bsp::`) ───────
@@ -99,6 +148,9 @@ pub use pico2w::sensors;
 #[cfg(feature = "esp32s3-usb")]
 pub use esp32s3::usb;
 /// Chapter 10 & 18 USB serial console profile for the selected board.
+#[cfg(feature = "esp32s31_zero-usb")]
+pub use esp32s31_zero::usb;
+/// Chapter 10 & 18 USB serial console profile for the selected board.
 #[cfg(feature = "nucleo-usb")]
 pub use nucleo_u545::usb;
 /// Chapter 10 & 18 USB serial console profile for the selected board.
@@ -109,6 +161,9 @@ pub use pico2w::usb;
 #[cfg(all(feature = "esp32s3", feature = "power"))]
 pub use esp32s3::power;
 /// Chapter 11 ADC battery & low-power profile for the selected board.
+#[cfg(all(feature = "esp32s31_zero", feature = "power"))]
+pub use esp32s31_zero::power;
+/// Chapter 11 ADC battery & low-power profile for the selected board.
 #[cfg(all(feature = "nucleo_u545", feature = "power"))]
 pub use nucleo_u545::power;
 /// Chapter 11 ADC battery & low-power profile for the selected board.
@@ -118,6 +173,9 @@ pub use pico2w::power;
 /// Chapter 12 & 13 WiFi / network transport profile for ESP32-S3.
 #[cfg(feature = "esp32s3-wifi")]
 pub use esp32s3::wifi;
+/// Chapter 12 & 13 WiFi 6 / network transport profile for ESP32-S31-Zero.
+#[cfg(feature = "esp32s31_zero-wifi")]
+pub use esp32s31_zero::wifi;
 /// Chapter 12 & 13 WiFi / USB-bridge network transport profile for Nucleo-U545RE.
 #[cfg(all(
     feature = "nucleo_u545",
@@ -132,6 +190,9 @@ pub use pico2w::wifi;
 #[cfg(all(feature = "esp32s3", feature = "wdt"))]
 pub use esp32s3::wdt;
 /// Chapter 14 hardware watchdog & priority-tier profile for the selected board.
+#[cfg(all(feature = "esp32s31_zero", feature = "wdt"))]
+pub use esp32s31_zero::wdt;
+/// Chapter 14 hardware watchdog & priority-tier profile for the selected board.
 #[cfg(all(feature = "nucleo_u545", feature = "wdt"))]
 pub use nucleo_u545::wdt;
 /// Chapter 14 hardware watchdog & priority-tier profile for the selected board.
@@ -142,6 +203,9 @@ pub use pico2w::wdt;
 #[cfg(all(feature = "esp32s3", feature = "multicore"))]
 pub use esp32s3::multicore;
 /// Chapter 15 dual-core / dual-domain partitioned hardware profile for the selected board.
+#[cfg(all(feature = "esp32s31_zero", feature = "multicore"))]
+pub use esp32s31_zero::multicore;
+/// Chapter 15 dual-core / dual-domain partitioned hardware profile for the selected board.
 #[cfg(all(feature = "nucleo_u545", feature = "multicore"))]
 pub use nucleo_u545::multicore;
 /// Chapter 15 dual-core / dual-domain partitioned hardware profile for the selected board.
@@ -151,6 +215,9 @@ pub use pico2w::multicore;
 /// Chapter 16 OTA trial-boot profile for the selected board.
 #[cfg(feature = "esp32s3-ota")]
 pub use esp32s3::ota;
+/// Chapter 16 OTA trial-boot profile for the selected board.
+#[cfg(feature = "esp32s31_zero-ota")]
+pub use esp32s31_zero::ota;
 /// Chapter 16 OTA trial-boot profile for the selected board.
 #[cfg(feature = "nucleo-ota")]
 pub use nucleo_u545::ota;
@@ -164,6 +231,12 @@ pub use pico2w::ota;
     all(feature = "esp32s3-usb", feature = "trace")
 ))]
 pub use esp32s3::trace;
+/// Chapter 17 logic-analyzer trace & profiling profile for the selected board.
+#[cfg(any(
+    feature = "esp32s31_zero-trace",
+    all(feature = "esp32s31_zero-usb", feature = "trace")
+))]
+pub use esp32s31_zero::trace;
 /// Chapter 17 logic-analyzer trace & profiling profile for the selected board.
 #[cfg(any(
     feature = "nucleo-trace",
@@ -180,6 +253,9 @@ pub use pico2w::trace;
 /// Chapter 19 full-system capstone profile for the selected board.
 #[cfg(feature = "esp32s3-full")]
 pub use esp32s3::full;
+/// Chapter 19 full-system capstone profile for the selected board.
+#[cfg(feature = "esp32s31_zero-full")]
+pub use esp32s31_zero::full;
 /// Chapter 19 full-system capstone profile for the selected board.
 #[cfg(feature = "nucleo-full")]
 pub use nucleo_u545::full;
@@ -212,6 +288,8 @@ pub use pico2w::rt_lab;
 
 #[cfg(all(feature = "esp32s3", feature = "storage"))]
 use esp32s3::storage as active_storage;
+#[cfg(all(feature = "esp32s31_zero", feature = "storage"))]
+use esp32s31_zero::storage as active_storage;
 #[cfg(all(feature = "nucleo_u545", feature = "storage"))]
 use nucleo_u545::storage as active_storage;
 #[cfg(all(feature = "pico2w", feature = "storage"))]
@@ -219,6 +297,8 @@ use pico2w::storage as active_storage;
 
 #[cfg(all(feature = "esp32s3", feature = "forensics"))]
 use esp32s3::forensics as active_forensics;
+#[cfg(all(feature = "esp32s31_zero", feature = "forensics"))]
+use esp32s31_zero::forensics as active_forensics;
 #[cfg(all(feature = "nucleo_u545", feature = "forensics"))]
 use nucleo_u545::forensics as active_forensics;
 #[cfg(all(feature = "pico2w", feature = "forensics"))]
@@ -226,6 +306,8 @@ use pico2w::forensics as active_forensics;
 
 #[cfg(all(feature = "esp32s3", feature = "uid"))]
 use esp32s3::uid as active_uid;
+#[cfg(all(feature = "esp32s31_zero", feature = "uid"))]
+use esp32s31_zero::uid as active_uid;
 #[cfg(all(feature = "nucleo_u545", feature = "uid"))]
 use nucleo_u545::uid as active_uid;
 #[cfg(all(feature = "pico2w", feature = "uid"))]
@@ -261,7 +343,8 @@ pub mod bsp {
     #[cfg(any(
         feature = "pico2w-usb",
         feature = "nucleo-usb",
-        feature = "esp32s3-usb"
+        feature = "esp32s3-usb",
+        feature = "esp32s31_zero-usb",
     ))]
     pub use super::usb;
 
@@ -272,7 +355,8 @@ pub mod bsp {
         all(feature = "pico2w", feature = "wifi"),
         feature = "nucleo-wifi",
         feature = "nucleo-usb",
-        feature = "esp32s3-wifi"
+        feature = "esp32s3-wifi",
+        feature = "esp32s31_zero-wifi",
     ))]
     pub use super::wifi;
 
@@ -285,7 +369,8 @@ pub mod bsp {
     #[cfg(any(
         feature = "pico2w-ota",
         feature = "nucleo-ota",
-        feature = "esp32s3-ota"
+        feature = "esp32s3-ota",
+        feature = "esp32s31_zero-ota",
     ))]
     pub use super::ota;
 
@@ -293,12 +378,14 @@ pub mod bsp {
         feature = "pico2w-trace",
         feature = "nucleo-trace",
         feature = "esp32s3-trace",
+        feature = "esp32s31_zero-trace",
         all(
             feature = "trace",
             any(
                 feature = "pico2w-usb",
                 feature = "nucleo-usb",
-                feature = "esp32s3-usb"
+                feature = "esp32s3-usb",
+                feature = "esp32s31_zero-usb",
             )
         )
     ))]
@@ -307,7 +394,8 @@ pub mod bsp {
     #[cfg(any(
         feature = "pico2w-full",
         feature = "nucleo-full",
-        feature = "esp32s3-full"
+        feature = "esp32s3-full",
+        feature = "esp32s31_zero-full",
     ))]
     pub use super::full;
 
@@ -347,7 +435,7 @@ pub mod bsp {
 pub type LedOutput = embassy_rp::gpio::Output<'static>;
 
 /// Status LED GPIO output type for the selected board.
-#[cfg(feature = "esp32s3")]
+#[cfg(any(feature = "esp32s3", feature = "esp32s31_zero"))]
 pub type LedOutput = esp_hal::gpio::Output<'static>;
 
 /// Status LED GPIO output type for the selected board.
@@ -359,7 +447,7 @@ pub type LedOutput = embassy_stm32::gpio::Output<'static>;
 pub type ButtonInput = embassy_rp::gpio::Input<'static>;
 
 /// Wake-capable active-low button input type for the selected board.
-#[cfg(feature = "esp32s3")]
+#[cfg(any(feature = "esp32s3", feature = "esp32s31_zero"))]
 pub type ButtonInput = esp_hal::gpio::Input<'static>;
 
 /// Wake-capable active-low button input type for the selected board.
@@ -372,7 +460,7 @@ pub type SensorI2c =
     embassy_rp::i2c::I2c<'static, embassy_rp::peripherals::I2C0, embassy_rp::i2c::Async>;
 
 /// Async 400 kHz I2C bus type for onboard/external sensors on the selected board.
-#[cfg(feature = "esp32s3")]
+#[cfg(any(feature = "esp32s3", feature = "esp32s31_zero"))]
 pub type SensorI2c = esp_hal::i2c::master::I2c<'static, esp_hal::Async>;
 
 /// Async 400 kHz I2C bus type for onboard/external sensors on the selected board.
@@ -428,6 +516,8 @@ impl Board {
         return pico2w::init(spawner).await;
         #[cfg(feature = "esp32s3")]
         return esp32s3::init(spawner).await;
+        #[cfg(feature = "esp32s31_zero")]
+        return esp32s31_zero::init(spawner).await;
         #[cfg(feature = "nucleo_u545")]
         return nucleo_u545::init(spawner).await;
     }
@@ -438,6 +528,10 @@ impl Board {
         return "pico2w";
         #[cfg(feature = "esp32s3")]
         return "esp32s3";
+        #[cfg(feature = "esp32s31_zero_n32r32")]
+        return "esp32s31_zero_n32r32";
+        #[cfg(feature = "esp32s31_zero_n16r16")]
+        return "esp32s31_zero_n16r16";
         #[cfg(feature = "nucleo_u545")]
         return "nucleo_u545";
     }

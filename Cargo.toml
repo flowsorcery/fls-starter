@@ -6,6 +6,8 @@ exclude = [
     "app/pico2w",
     "app/nucleo_u545",
     "app/esp32s3",
+    "app/esp32s31_zero_n32r32",
+    "app/esp32s31_zero_n16r16",
     "tools/hal-watch",
 ]
 

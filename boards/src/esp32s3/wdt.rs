@@ -29,7 +29,7 @@ pub struct WdtIo {
     pub button: ButtonInput,
     /// Armed `TIMG0` MWDT watchdog handle.
     pub wdt: WatchdogHandle,
-    /// Spawner for the `FROM_CPU_INTR1 @ Priority2` high-priority interrupt executor.
+    /// Spawner for the `FROM_CPU_INTR2 @ Priority2` high-priority interrupt executor.
     pub spawner_high: SendSpawner,
     /// Human-readable reset cause from `esp_hal::system::reset_reason()`.
     pub reset_cause: &'static str,
@@ -40,7 +40,7 @@ pub struct WdtIo {
 /// Alias matching existing chapter `bsp::Io` naming.
 pub use WdtIo as Io;
 
-/// Initialize ESP32-S3 `TIMG1` time driver, `TIMG0` MWDT (8 s), `FROM_CPU_INTR1 @ Priority2`,
+/// Initialize ESP32-S3 `TIMG1` time driver, `TIMG0` MWDT (8 s), `FROM_CPU_INTR2 @ Priority2`,
 /// LED, and `BOOT` button.
 pub fn init_wdt() -> WdtIo {
     let reset_cause = read_and_clear_reset_cause();
@@ -49,10 +49,10 @@ pub fn init_wdt() -> WdtIo {
     let p = esp_hal::init(esp_hal::Config::default());
 
     let timg1 = TimerGroup::new(p.TIMG1);
-    esp_rtos::start(timg1.timer0, p.FROM_CPU_INTR0);
+    esp_rtos::start(timg1.timer0);
 
     let wdt = init_timg0_wdt(p.TIMG0);
-    let spawner_high = start_high_executor(p.FROM_CPU_INTR1);
+    let spawner_high = start_high_executor(p.FROM_CPU_INTR2);
 
     WdtIo {
         led: Output::new(p.GPIO4, Level::Low, OutputConfig::default()),

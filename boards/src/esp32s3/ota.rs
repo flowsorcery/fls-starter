@@ -8,8 +8,11 @@ use esp_bootloader_esp_idf::partitions::PARTITION_TABLE_MAX_LEN;
 use esp_hal::gpio::{Input, InputConfig, Level, Output, OutputConfig, Pull};
 use esp_hal::peripherals::TIMG0;
 use esp_hal::timer::timg::{TimerGroup, Wdt};
-use esp_hal::usb::usb_serial_jtag::{UsbSerialJtag, UsbSerialJtagRx, UsbSerialJtagTx};
-use esp_storage::FlashStorage;
+use esp_hal::usb::usb_serial_jtag::{
+    Config as UsbConfig, UsbSerialJtag, UsbSerialJtagRx, UsbSerialJtagTx,
+};
+
+use crate::esp_flash::EspFlashNor;
 
 use super::{init_timg0_wdt, DEFAULT_WDT_WINDOW};
 pub use super::{read_and_clear_reset_cause, system_reset};
@@ -35,16 +38,16 @@ pub type ConsoleRx = UsbSerialJtagRx<'static, esp_hal::Async>;
 /// Async USB-Serial-JTAG TX stream type.
 pub type ConsoleTx = UsbSerialJtagTx<'static, esp_hal::Async>;
 
-/// ESP-IDF `otadata` + `ota_0`/`ota_1` partition helper owning internal `FlashStorage`.
+/// ESP-IDF `otadata` + `ota_0`/`ota_1` partition helper owning internal flash.
 pub struct OtaFlash {
-    flash: FlashStorage<'static>,
+    flash: EspFlashNor,
 }
 
 impl OtaFlash {
     /// Inspect the active OTA partition index and `OtaImageState`.
     pub fn status_summary(&mut self) -> (Option<u8>, Option<OtaImageState>) {
         let mut pt_buf = [0u8; PARTITION_TABLE_MAX_LEN];
-        let Ok(mut ota) = OtaUpdater::new(&mut self.flash, &mut pt_buf) else {
+        let Ok(mut ota) = OtaUpdater::new(self.flash.as_raw_mut(), &mut pt_buf) else {
             return (None, None);
         };
         let slot = ota.selected_partition().ok().map(|p| p as u8);
@@ -59,8 +62,8 @@ impl OtaFlash {
         block: &mut [u8; STAGING_BLOCK_BYTES],
     ) -> Result<u32, &'static str> {
         let mut pt_buf = [0u8; PARTITION_TABLE_MAX_LEN];
-        let mut ota =
-            OtaUpdater::new(&mut self.flash, &mut pt_buf).map_err(|_| "no ota partition table")?;
+        let mut ota = OtaUpdater::new(self.flash.as_raw_mut(), &mut pt_buf)
+            .map_err(|_| "no ota partition table")?;
         let (mut region, _next_slot) = ota
             .next_partition()
             .map_err(|_| "inactive ota slot unavailable")?;
@@ -96,8 +99,8 @@ impl OtaFlash {
         let sig = Signature::from_bytes(sig_bytes);
 
         let mut pt_buf = [0u8; PARTITION_TABLE_MAX_LEN];
-        let mut ota =
-            OtaUpdater::new(&mut self.flash, &mut pt_buf).map_err(|_| "no ota partition table")?;
+        let mut ota = OtaUpdater::new(self.flash.as_raw_mut(), &mut pt_buf)
+            .map_err(|_| "no ota partition table")?;
         {
             let (mut region, _next_slot) = ota
                 .next_partition()
@@ -126,8 +129,8 @@ impl OtaFlash {
     /// Commit a `PendingVerify` trial image as `Valid` (returns `true` if committed).
     pub fn mark_booted(&mut self) -> Result<bool, &'static str> {
         let mut pt_buf = [0u8; PARTITION_TABLE_MAX_LEN];
-        let mut ota =
-            OtaUpdater::new(&mut self.flash, &mut pt_buf).map_err(|_| "no ota partition table")?;
+        let mut ota = OtaUpdater::new(self.flash.as_raw_mut(), &mut pt_buf)
+            .map_err(|_| "no ota partition table")?;
         if matches!(ota.current_ota_state(), Ok(OtaImageState::PendingVerify)) {
             ota.set_current_ota_state(OtaImageState::Valid)
                 .map_err(|_| "mark Valid failed")?;
@@ -165,17 +168,21 @@ pub fn init_ota() -> OtaIo {
     let p = esp_hal::init(esp_hal::Config::default());
 
     let timg1 = TimerGroup::new(p.TIMG1);
-    esp_rtos::start(timg1.timer0, p.FROM_CPU_INTR0);
+    esp_rtos::start(timg1.timer0);
 
     let wdt = init_timg0_wdt(p.TIMG0);
-    let (console_rx, console_tx) = UsbSerialJtag::new(p.USB_DEVICE).into_async().split();
+    let (console_rx, console_tx) =
+        UsbSerialJtag::new(p.USB_DEVICE, p.GPIO20, p.GPIO19, UsbConfig::default())
+            .expect("init esp32s3 USB Serial/JTAG")
+            .into_async()
+            .split();
 
     OtaIo {
         led: Output::new(p.GPIO4, Level::Low, OutputConfig::default()),
         button: Input::new(p.GPIO0, InputConfig::default().with_pull(Pull::Up)),
         wdt,
         ota: OtaFlash {
-            flash: FlashStorage::new(p.FLASH),
+            flash: EspFlashNor::new(p.FLASH),
         },
         console_rx,
         console_tx,

@@ -1,8 +1,8 @@
 //! Volume 2 non-volatile flash partition contracts and `.smcb` policy staging helper.
 
 pub use fls_board_contracts::storage::{
-    FlashPartitionMap, LayoutError, PartitionSpan, ESP32S3_FLASH_MAP, NUCLEO_U545_FLASH_MAP,
-    PICO2W_FLASH_MAP,
+    FlashPartitionMap, LayoutError, PartitionSpan, ESP32S31_ZERO_N16R16_FLASH_MAP,
+    ESP32S31_ZERO_N32R32_FLASH_MAP, ESP32S3_FLASH_MAP, NUCLEO_U545_FLASH_MAP, PICO2W_FLASH_MAP,
 };
 
 #[cfg(feature = "pico2w")]
@@ -10,6 +10,12 @@ pub use PICO2W_FLASH_MAP as BOARD_FLASH_MAP;
 
 #[cfg(feature = "esp32s3")]
 pub use ESP32S3_FLASH_MAP as BOARD_FLASH_MAP;
+
+#[cfg(feature = "esp32s31_zero_n16r16")]
+pub use ESP32S31_ZERO_N16R16_FLASH_MAP as BOARD_FLASH_MAP;
+
+#[cfg(feature = "esp32s31_zero_n32r32")]
+pub use ESP32S31_ZERO_N32R32_FLASH_MAP as BOARD_FLASH_MAP;
 
 #[cfg(feature = "nucleo_u545")]
 pub use NUCLEO_U545_FLASH_MAP as BOARD_FLASH_MAP;

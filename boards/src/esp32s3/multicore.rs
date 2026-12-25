@@ -1,7 +1,7 @@
 //! Chapter 15 dual-core Xtensa LX7 profile (`PRO` Core 0 + `APP` Core 1) for ESP32-S3.
 
 use esp_hal::gpio::{Input, InputConfig, Level, Output, OutputConfig, Pull};
-use esp_hal::peripherals::{CPU_CTRL, FROM_CPU_INTR1, FROM_CPU_INTR2};
+use esp_hal::peripherals::{CPU_CTRL, FROM_CPU_INTR2};
 use esp_hal::timer::timg::TimerGroup;
 
 /// Status LED GPIO output type (`GPIO4`, PRO core).
@@ -23,8 +23,6 @@ pub struct ProCoreIo {
     pub pin_hop: ProbePin,
     /// `CPU_CTRL` peripheral token passed to `esp_rtos::start_second_core`.
     pub cpu_ctrl: CPU_CTRL<'static>,
-    /// `FROM_CPU_INTR1` peripheral token passed to `esp_rtos::start_second_core`.
-    pub intr1: FROM_CPU_INTR1<'static>,
 }
 
 /// Peripherals owned exclusively by APP Core (Core 1) in Chapter 15 (`15-multicore`).
@@ -45,7 +43,7 @@ pub use AppCoreIo as Core1Io;
 pub fn init_multicore() -> (ProCoreIo, AppCoreIo) {
     let p = esp_hal::init(esp_hal::Config::default());
     let timg0 = TimerGroup::new(p.TIMG0);
-    esp_rtos::start(timg0.timer0, p.FROM_CPU_INTR0);
+    esp_rtos::start(timg0.timer0);
 
     (
         ProCoreIo {
@@ -53,7 +51,6 @@ pub fn init_multicore() -> (ProCoreIo, AppCoreIo) {
             button: Input::new(p.GPIO0, InputConfig::default().with_pull(Pull::Up)),
             pin_hop: Output::new(p.GPIO6, Level::Low, OutputConfig::default()),
             cpu_ctrl: p.CPU_CTRL,
-            intr1: p.FROM_CPU_INTR1,
         },
         AppCoreIo {
             pin_send: Output::new(p.GPIO5, Level::Low, OutputConfig::default()),
