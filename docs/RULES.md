@@ -138,3 +138,30 @@ additionally enforces these compile-time guarantees at zero runtime cost:
   `UNBOUNDED_EVENTLESS_CYCLE`, `DEAD_END_STATE`, `UNHANDLED_FAULT`,
   `DWELL_NO_TIMEOUT`, and `UNSAFE_V3_GUARD_DEFAULT` in Studio or `/compiler` (see
   <https://flowsorcery.com/smc-dsl>).
+
+## Preemptive Execution Tier Rules (Workbench & Multicore)
+
+When running actors across FlowSorcery's three Embassy execution domains
+(`Core 0 · Normal`, `Core 0 · High (Preemptive IRQ)` on `InterruptExecutor`, and
+`Core 1 · Parallel`), the ladder, RTC, and priority rules above (especially **M3**,
+**M4**, **M6**, **B3**, and **P1–P3**) apply as follows:
+
+- **No blocking on `High → Normal` routes (M6):** Tasks inside `Core 0 · High`
+  (`InterruptExecutor`) must never perform long blocking `.await`s or use
+  `OverflowPolicy::Block` when sending to `Core 0 · Normal`. Use `DropNewest`
+  (`try_send`) or `DropOldest`. Workbench rejects explicit `High → Normal` `Block`
+  routes with HTTP `422`; legacy saved `nucleo_u545` `core: 1` `Block` routes
+  auto-downgrade to `DropNewest` with an export warning.
+- **Automatic `CriticalSectionRawMutex` promotion (M3, M4):** Every channel crossing
+  between distinct execution domains (`Normal ↔ High`, `Normal ↔ Core 1`, or
+  `High ↔ Core 1`) promotes automatically to `CriticalSectionRawMutex` (backed by a
+  multicore-safe critical section on dual-core targets).
+- **Single-tier peripheral ownership (B3):** `Core 0 · Normal` exclusively owns
+  `BoardPeripherals` (`BOARD_CELL`) and `io_producer_task`. `Core 0 · High` and
+  `Core 1` actors run pure policy and proxy hardware output ops back to
+  `Core 0 · Normal` over bounded `CriticalSectionRawMutex` channels
+  (`HIGH_TO_NORMAL_HW_CELL`, `CORE1_TO_CORE0_CELL`).
+- **One preemptive domain per core:** On dual-core boards (`pico2w`, `esp32s3`,
+  `esp32s31_zero_*`), `priority: high` is valid on Core 0 only (`core: 1` +
+  `priority: high` is rejected with HTTP `422`). On single-core `nucleo_u545`, legacy
+  `core: 1` aliases to `Core 0 · High` on the single `TIM7` `Priority::P6` IRQ.

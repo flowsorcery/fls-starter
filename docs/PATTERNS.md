@@ -147,3 +147,19 @@ Active => Active : every 250ms / blink_toggle;   // ≤ 8 concurrent active time
 - Composite-level `after <dur>` survives internal substate transitions until exit.
 - Review **Determinism & Footprint** in Studio / `/compiler` for RTC depth, RAM bytes,
   and safety advisories (`DEAD_STATE`, `UNHANDLED_FAULT`, `DWELL_NO_TIMEOUT`, etc.).
+
+## Preemptive Execution Tiers (`Normal` / `High` / `Core 1`)
+Workbench exports up to three simultaneous Embassy domains (remote coordinators emit
+only when occupied):
+```text
+Core 0 · Normal   thread-mode Executor; owns BOARD_CELL & io_producer_task
+Core 0 · High     InterruptExecutor; pure policy, proxies HW ops to Normal
+Core 1 · Parallel second-core Executor (dual-core boards); proxies HW ops to Normal
+```
+- **Per-board `Core 0 · High` IRQs:** `nucleo_u545` `TIM7` (`Priority::P6`, legacy
+  `core: 1` aliases here); `pico2w` `SWI_IRQ_1` (`Priority::P2`); `esp32s3` and
+  `esp32s31_zero_*` `esp_rtos::embassy::InterruptExecutor<2>` on `FROM_CPU_INTR2`
+  (`Priority::Priority2`); custom KiCad PCB packs via `McuFamilyPack.interrupt_executor`.
+- **Cross-domain channels:** Auto-promote to `CriticalSectionRawMutex`; routes from
+  `High → Normal` must be non-blocking (`DropNewest` / `DropOldest` — explicit `Block`
+  returns HTTP `422`, legacy `nucleo_u545` `core: 1` `Block` downgrades with warning).
