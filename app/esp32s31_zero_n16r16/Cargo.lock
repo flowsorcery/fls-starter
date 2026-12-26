@@ -1398,7 +1398,7 @@ checksum = "28dea519a9695b9977216879a3ebfddf92f1c08c05d984f8996aecd6ecdc811d"
 
 [[package]]
 name = "fls-actors"
-version = "0.2.0"
+version = "1.1.0"
 dependencies = [
  "crc32fast",
  "heapless 0.8.0",
@@ -1407,7 +1407,7 @@ dependencies = [
 
 [[package]]
 name = "fls-board-contracts"
-version = "0.1.0"
+version = "1.1.0"
 dependencies = [
  "cobs",
  "crc32fast",
@@ -1416,7 +1416,7 @@ dependencies = [
 
 [[package]]
 name = "fls-boards"
-version = "0.1.0"
+version = "1.1.0"
 dependencies = [
  "crc32fast",
  "critical-section",
@@ -1441,8 +1441,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "fls-starter-2-esp32s31-zero-n16r16"
-version = "0.2.0"
+name = "fls-starter-mqtt-esp32s31-zero-n16r16"
+version = "1.1.0"
 dependencies = [
  "defmt 1.2.0",
  "embassy-executor",

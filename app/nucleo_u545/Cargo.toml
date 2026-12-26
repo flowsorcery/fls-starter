@@ -1,6 +1,6 @@
 [package]
-name = "fls-starter-2-nucleo_u545"
-version = "0.2.0"
+name = "fls-starter-mqtt-nucleo_u545"
+version = "1.1.0"
 edition = "2021"
 publish = false
 

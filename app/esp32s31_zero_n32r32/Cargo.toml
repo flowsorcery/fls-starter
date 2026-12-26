@@ -1,6 +1,6 @@
 [package]
-name = "fls-starter-2-esp32s31-zero-n32r32"
-version = "0.2.0"
+name = "fls-starter-mqtt-esp32s31-zero-n32r32"
+version = "1.1.0"
 edition = "2021"
 publish = false
 

@@ -943,7 +943,7 @@ async fn console_task(
         tx.wait_connection().await;
         write_cli(
             &mut tx,
-            b"\r\nfls-starter-2 (MQTT Shadow + .smct HSM) (help for commands)\r\nfls2> ",
+            b"\r\nfls-starter [mqtt-shadow] (MQTT Shadow + .smct HSM) (help for commands)\r\nfls2> ",
         )
         .await;
         let mut line = [0u8; 96];

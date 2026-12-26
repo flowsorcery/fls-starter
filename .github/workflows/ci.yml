@@ -1,4 +1,4 @@
-name: fls-starter-2 CI
+name: fls-starter (mqtt-shadow) CI
 
 on:
   workflow_dispatch:

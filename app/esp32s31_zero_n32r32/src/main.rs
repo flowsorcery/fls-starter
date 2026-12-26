@@ -921,7 +921,7 @@ async fn console_task(
 
     write_cli(
         &mut tx,
-        b"\r\nfls-starter-2 esp32s31_zero_n32r32 (MQTT Shadow + .smct HSM) (help for commands)\r\nfls2> ",
+        b"\r\nfls-starter [mqtt-shadow] esp32s31_zero_n32r32 (MQTT Shadow + .smct HSM) (help for commands)\r\nfls2> ",
     )
     .await;
 
