@@ -15,6 +15,7 @@ This file is short on purpose. The full contributor guidelines live in one place
 3. Run the repository's checks, `cargo test -p fls-actors -p edgelink-w61`, and say that they passed.
 4. Follow the rules in `docs/RULES.md`, which keep an embedded project's architecture the same from one project to the next.
 5. Keep to the `fls-` names: `fls-` for repositories, crates and skills, and `fls_` and `FLS_` for identifiers. Take a name from what the repository already uses.
+6. Whenever you add a new starter track branch or cut a new version tag, update `main/README.md`'s Project Selector table and Version & Tag Guide in the same release.
 
 Sign off each commit with `git commit -s`. Your sign-off is the Developer Certificate of
 Origin. There is no contributor licence agreement.

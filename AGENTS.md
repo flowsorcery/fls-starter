@@ -92,5 +92,10 @@ Pinned versions (update in all Cargo.toml files together; see Appendix A of the 
 
 - Actions: `on_enter_<state>`, `on_exit_<state>` (matches smc-statig output)
 - Events: PascalCase moments (`ButtonPressed`, `TimerElapsed`, `SampleLost`)
-- Boards: `pico2w`, `esp32s3`, `nucleo_u545` (lowercase, underscore)
+- Boards: `pico2w`, `esp32s3`, `esp32s31_zero_n32r32`, `esp32s31_zero_n16r16`, `nucleo_u545` (lowercase, underscore)
 - Channels: `EVENTS`, `CMD`, `<NAME>_CHANNEL` (SCREAMING_SNAKE)
+
+## Branch & Tag Release Rule
+
+- `fls-starter` hosts multiple starter tracks on dedicated branches (`main`, `mqtt-shadow`, `custom-pcb`, plus any future `<track-slug>` branch) with immutable annotated version tags (`vMAJOR.MINOR.PATCH` on `main`, `<track-slug>/vMAJOR.MINOR.PATCH` on specialty tracks).
+- Whenever a new track branch or versioned tag is created, update `main/README.md`'s **Choose Your Starting Point** table and **Version & Tag Guide** in the same release.

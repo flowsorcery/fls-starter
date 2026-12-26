@@ -2,12 +2,60 @@
 
 [![fls-starter CI](https://github.com/flowsorcery/fls-starter/actions/workflows/ci.yml/badge.svg)](https://github.com/flowsorcery/fls-starter/actions/workflows/ci.yml)
 
-> **Book 1 Parity (`esp-hal 1.2`):** Book 1 readers should run `git checkout book-1-esp-hal-1.2` for exact Book 1 `esp-hal 1.2` parity across the three book boards. The `main` branch tracks `esp-hal 1.3.0+` and newer boards (such as the Waveshare ESP32-S31-Zero).
-
-Starter project following the [*Embedded Rust with Embassy*](https://flowsorcery.com/book) four-layer architecture:
+Starter repository for the [*Embedded Rust with Embassy*](https://flowsorcery.com/book) four-layer architecture:
 > **Embassy waits, statig decides.**
 
-Ships with **two cooperating `.smc` hierarchical state machines** (`smc/supervisor.smc` + `smc/indicator.smc`) running live across all three supported boards (`pico2w`, `nucleo_u545` + `X-NUCLEO-67W61M1`, and `esp32s3`), with pure multi-HSM host tests in `actors/`.
+All FlowSorcery starter tracks live in this single repository. Pick the **branch** (latest maintained template) or **version tag** (immutable book/HAL snapshot) that matches your project below.
+
+## Choose Your Starting Point (Branches & Version Tags)
+
+| Project Type | Latest Branch | Pinned Version Tags | When to Use It |
+| :--- | :--- | :--- | :--- |
+| **Core Starter (Book 1 / General)** | [`main`](https://github.com/flowsorcery/fls-starter/tree/main) | `v1.0.0` (`book-1-esp-hal-1.2`), `v1.1.0` | Clean 2-HSM (`supervisor` + `indicator`) single-workspace template across 5 boards. Use **`v1.0.0`** (or `book-1-esp-hal-1.2`) for exact Book 1 `esp-hal 1.2` parity across the 3 book boards; use `main` or `v1.1.0` for `esp-hal 1.3.0+` and Waveshare ESP32-S31-Zero. |
+| **MQTT v5 Shadow (Book 2 / Fleet)** | [`mqtt-shadow`](https://github.com/flowsorcery/fls-starter/tree/mqtt-shadow) | `mqtt-shadow/v1.0.0`, `mqtt-shadow/v1.1.0` | Volume 2 hybrid `.smct` offline-first MQTT v5 shadow stack with flash KV, LWT, hardware watchdog, and `fls2>` USB CLI across 5 per-board `app/<board>/` workspaces. |
+| **Custom KiCad PCB (`fls-pcb`)** | [`custom-pcb`](https://github.com/flowsorcery/fls-starter/tree/custom-pcb) | `custom-pcb/v1.0.0`, `custom-pcb/v1.1.0` | Copper-locked `board.flsboard.json` + auto-generated `boards/src/generated_pins.rs` template with `virtual` host target, `custom_family` hook, and ESP32-S31-Zero carrier profiles. |
+
+### Setting Up Your Own Project from a Branch or Tag
+
+```bash
+# 1. Clone a living track branch (latest) OR a pinned version tag:
+git clone -b main --single-branch https://github.com/flowsorcery/fls-starter my-project
+# Examples for other tracks or pinned versions:
+# git clone -b v1.0.0 --single-branch https://github.com/flowsorcery/fls-starter my-book1-project
+# git clone -b mqtt-shadow --single-branch https://github.com/flowsorcery/fls-starter my-mqtt-project
+# git clone -b custom-pcb --single-branch https://github.com/flowsorcery/fls-starter my-pcb-project
+
+cd my-project
+
+# 2. Detach from fls-starter (and leave tag detached-HEAD state) before committing your own firmware:
+rm -rf .git && git init && git add . && git commit -m "init: start from fls-starter"
+# Or, if you want to keep fls-starter as a read-only upstream remote:
+# git checkout -b main && git remote rename origin upstream
+```
+
+Already cloned the full repository? Switch tracks or tags at any time:
+```bash
+git fetch origin --tags
+git checkout mqtt-shadow        # switch to latest MQTT v5 shadow track
+git checkout v1.0.0             # inspect exact Book 1 esp-hal 1.2 snapshot
+```
+
+### Version & Tag Guide
+
+Tags follow `vMAJOR.MINOR.PATCH` on `main` and `<track>/vMAJOR.MINOR.PATCH` on specialty branches so version numbers never collide as new tracks are added:
+
+- **`v1.0.0`** (alias: **`book-1-esp-hal-1.2`**) — Exact Book 1 parity (`esp-hal 1.2`, 3 book boards: `pico2w`, `nucleo_u545`, `esp32s3`; legacy crate version `0.1.1`).
+- **`v1.1.0`** — Core starter upgraded to `esp-hal 1.3.0`, adding Waveshare ESP32-S31-Zero (`N32R32`/`N16R16`) and unified multi-track README (`Cargo.toml` version `1.1.0`).
+- **`mqtt-shadow/v1.0.0`** — Volume 2 hybrid `.smct` MQTT v5 shadow baseline on `esp-hal 1.2` across the 3 book boards.
+- **`mqtt-shadow/v1.1.0`** — MQTT v5 shadow upgraded to `esp-hal 1.3.0` with ESP32-S31-Zero `N32R32`/`N16R16` prod targets and `fls-starter` `1.1.0` branding.
+- **`custom-pcb/v1.0.0`** — KiCad 10 `board.flsboard.json` + `generated_pins.rs` + `virtual`/`custom_family` template on `esp-hal 1.2`.
+- **`custom-pcb/v1.1.0`** — Custom PCB starter upgraded to `esp-hal 1.3.0` with ESP32-S31-Zero edge & B2B carrier templates and `fls-starter` `1.1.0` branding.
+
+---
+
+## Core Starter (`main` branch)
+
+Ships with **two cooperating `.smc` hierarchical state machines** (`smc/supervisor.smc` + `smc/indicator.smc`) running live across all five supported boards (`pico2w`, `nucleo_u545` + `X-NUCLEO-67W61M1`, `esp32s3`, `esp32s31_zero_n32r32`, and `esp32s31_zero_n16r16`), with pure multi-HSM host tests in `actors/`.
 
 - **Free Interactive Tutorials:** [flowsorcery.com/tutorials](https://flowsorcery.com/tutorials) · [User Guides](https://flowsorcery.com/guides)
 - **Browser Tools:** [Studio](https://flowsorcery.com/studio) · [Web Compiler](https://flowsorcery.com/compiler) · [Workbench](https://flowsorcery.com/workbench)
@@ -16,30 +64,32 @@ Ships with **two cooperating `.smc` hierarchical state machines** (`smc/supervis
 ## Quick Start
 
 ```bash
-# 1. Clone and enter
-git clone https://github.com/flowsorcery/fls-starter my-project
-cd my-project
-
-# 2. Run pure Layer 4 host tests (single-HSM + multi-HSM + W61 driver, no hardware needed)
+# 1. Run pure Layer 4 host tests (single-HSM + multi-HSM + W61 driver, no hardware needed)
 cargo test -p fls-actors -p edgelink-w61
 
-# 3. Pick your board and build/flash:
-cargo run-pico        # Raspberry Pi Pico 2 W (RP2350: SWD probe or USB BOOTSEL)
-cargo run-u5          # ST Nucleo-U545RE-Q (STM32U545)
-cargo +esp run-esp    # ESP32-S3 (requires espup toolchain + espflash)
+# 2. Pick your board and build/flash:
+cargo run-pico          # Raspberry Pi Pico 2 W (RP2350: SWD probe or USB BOOTSEL)
+cargo run-u5            # ST Nucleo-U545RE-Q (STM32U545)
+cargo +esp run-esp      # ESP32-S3 (requires espup toolchain + espflash)
+cargo run-s31-n32r32    # Waveshare ESP32-S31-Zero N32R32 (32 MB flash / 32 MB PSRAM)
+cargo run-s31-n16r16    # Waveshare ESP32-S31-Zero N16R16 (16 MB flash / 16 MB PSRAM)
 ```
 
 > **Pico 2 W without an SWD debug probe:** `cargo run-pico` automatically uses `probe-rs` when an SWD probe is attached, and otherwise converts the ELF to `.uf2` via `picotool` and flashes over USB `BOOTSEL`. If neither a probe nor a board in `BOOTSEL` mode is detected, it prompts you to hold `BOOTSEL` while plugging in (or resetting) the board and finishes flashing automatically.
 >
-> **First-boot USB serial status:** On all three boards, opening the board's USB CDC-ACM serial port (e.g. `/dev/ttyACM0`, or pressing Enter while connected) prints a short boot status line with the `fls-starter` version, board name, supervisor state, and uptime.
+> **First-boot USB serial status:** Opening the board's USB CDC-ACM serial port (e.g. `/dev/ttyACM0`, or pressing Enter while connected) prints a short boot status line with the `fls-starter` version, board name, supervisor state, and uptime.
 
 ## Supported Boards
 
-| Board | MCU | Feature | Build Command | Notes |
+| Board | MCU | Feature | Build / Flash Command | Notes |
 | :--- | :--- | :--- | :--- | :--- |
 | Raspberry Pi Pico 2 W | RP2350 (dual Cortex-M33) | `pico2w` | `cargo run-pico` | CYW43 WiFi + external GPIO LED |
 | ST Nucleo-U545RE-Q | STM32U545RE (Cortex-M33) | `nucleo_u545` (+ `wifi`) | `cargo run-u5` | Default board; optional `X-NUCLEO-67W61M1` WiFi via `crates/w61` |
 | ESP32-S3 DevKitC-1 | Xtensa LX7 (dual core) | `esp32s3` | `cargo +esp run-esp` | Requires `espup` toolchain + `espflash` |
+| Waveshare ESP32-S31-Zero N32R32 | ESP32-S31 (dual RISC-V) | `esp32s31_zero_n32r32` | `cargo run-s31-n32r32` | 32 MB flash / 32 MB PSRAM; onboard WS2812 RGB LED |
+| Waveshare ESP32-S31-Zero N16R16 | ESP32-S31 (dual RISC-V) | `esp32s31_zero_n16r16` | `cargo run-s31-n16r16` | 16 MB flash / 16 MB PSRAM; onboard WS2812 RGB LED |
+
+*(Book 1 readers following the printed three-board setup on `esp-hal 1.2` should check out tag `v1.0.0` or `book-1-esp-hal-1.2`.)*
 
 ## Four-Layer Architecture & Multi-HSM `.smc` Workflow
 
