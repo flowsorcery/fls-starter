@@ -1858,7 +1858,7 @@ checksum = "5905ec755cc8386d7928353e4d356d2be3e89e81e5ca01fe630a1ca4d08dc175"
 
 [[package]]
 name = "fls-board-contracts"
-version = "0.1.0"
+version = "1.1.0"
 dependencies = [
  "cobs",
  "crc32fast",
@@ -1867,7 +1867,7 @@ dependencies = [
 
 [[package]]
 name = "fls-boards"
-version = "0.1.0"
+version = "1.1.0"
 dependencies = [
  "cobs",
  "cortex-m",
