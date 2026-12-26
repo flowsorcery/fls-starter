@@ -29,8 +29,8 @@ cd my-project
 
 # 2. Detach from fls-starter (and leave tag detached-HEAD state) before committing your own firmware:
 rm -rf .git && git init && git add . && git commit -m "init: start from fls-starter"
-# Or, if you want to keep fls-starter as a read-only upstream remote:
-# git checkout -b main && git remote rename origin upstream
+# Or, if you want to keep fls-starter as a read-only upstream remote (works from any branch or tag):
+# git checkout -B my-firmware && git remote rename origin upstream
 ```
 
 Already cloned the full repository? Switch tracks or tags at any time:
