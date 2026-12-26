@@ -97,7 +97,7 @@ async fn led_worker(
 }
 
 async fn write_boot_status(console: &mut ConsolePort) {
-    console.write_all(b"fls-starter-extended ").await;
+    console.write_all(b"fls-starter [custom-pcb] ").await;
     console.write_all(BOARD_NAME.as_bytes()).await;
     console.write_all(b" (").await;
     console.write_all(BOARD_REV.as_bytes()).await;
@@ -128,7 +128,7 @@ async fn console_task(mut console: ConsolePort) {
 async fn main(spawner: Spawner) {
     let peripherals = Board::init(spawner).await;
     info!(
-        "fls-starter-extended running on {} ({})",
+        "fls-starter [custom-pcb] running on {} ({})",
         BOARD_NAME, BOARD_REV
     );
 

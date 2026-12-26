@@ -1,0 +1,21 @@
+name: fls-starter (custom-pcb) CI
+
+on:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  host-and-virtual:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Host unit tests (Layer 4 actors)
+        run: cargo test -p fls-actors --locked
+      - name: Check virtual Layer 1 BSP on host
+        run: cargo check -p fls-boards --features virtual --locked

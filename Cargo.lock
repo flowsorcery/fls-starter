@@ -1003,7 +1003,7 @@ dependencies = [
 
 [[package]]
 name = "fls-actors"
-version = "0.1.0"
+version = "1.1.0"
 dependencies = [
  "fls-boards",
  "statig",
@@ -1011,7 +1011,7 @@ dependencies = [
 
 [[package]]
 name = "fls-app"
-version = "0.1.0"
+version = "1.1.0"
 dependencies = [
  "defmt 1.2.0",
  "embassy-executor",
@@ -1029,7 +1029,7 @@ dependencies = [
 
 [[package]]
 name = "fls-boards"
-version = "0.1.0"
+version = "1.1.0"
 dependencies = [
  "defmt 1.2.0",
  "embassy-executor",
