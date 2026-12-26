@@ -289,3 +289,31 @@ When you later wire physical hardware (for example, a buzzer or relay), add its 
 strictly inside `boards/src/{pico2w,nucleo_u545,esp32s3}.rs`, declare a dedicated worker
 channel in `app/src/main.rs`, and send `AlertCommand` to that worker from
 `dispatch_alerter_actions()`—`smc/alerter.smc` and your Layer 4 tests stay unchanged.
+
+---
+
+## Opt-In SMC DSL v4.0 & Determinism Diagnostics
+
+Existing charts (like `supervisor.smc`, `indicator.smc`, and `alerter.smc` above) stay
+in **SMC DSL v3.2** without changes. When a new chart benefits from built-in retry
+counters, typed event payloads, typed actions, `[else]` guards, safe `false` guard
+defaults, or superstate-scoped `after` / periodic `every` timers, place `smc v4;` at
+the top of the `.smc` file:
+
+- **Static caps:** max 16 `var`s (`bool`, `u8`, `u16`, `u32`, `i32`), max 4 fields per
+  `event` or `action`, max 8 concurrent active timers, compound guard nesting depth ≤ 4.
+- **Exhaustive `Action` enum:** Every action in a `smc v4;` chart (declared `action`s,
+  0-arg `bind`s, and bare actions) becomes a variant of `pub enum Action`, drained via
+  `rt.drain_typed_actions()` alongside `rt.drain_actions()`.
+- **External typed events only:** Payload-bearing `event`s are dispatched by producers
+  and cannot be used inside `^raise`, `defer`, or Workbench cross-actor `RouteRule`s.
+- **Multi-timer tick:** Drive `rt.tick_us(elapsed_us)` / `rt.tick_ms(elapsed_ms)` when
+  using superstate-scoped `after` or periodic `every` timers. Periodic timers fire at
+  most once per tick call (no unbounded catch-up loop).
+- **Pre-flash diagnostics:** Open the **Determinism & Footprint** panel in
+  [Studio](https://flowsorcery.com/studio) or [Web Compiler](https://flowsorcery.com/compiler)
+  to verify leaf count, nesting depth, worst-case RTC step depth, estimated RAM/`.smcb`
+  bytes, and safety findings (`DEAD_STATE`, `UNBOUNDED_EVENTLESS_CYCLE`, `DEAD_END_STATE`,
+  `UNHANDLED_FAULT`, `DWELL_NO_TIMEOUT`, `UNSAFE_V3_GUARD_DEFAULT`) before flashing.
+
+Full specification: <https://flowsorcery.com/smc-dsl>.

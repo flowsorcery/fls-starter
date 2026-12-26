@@ -131,3 +131,19 @@ async fn machine_task() {
     }
 }
 ```
+
+## SMC DSL v4.0 Additions (`smc v4;`)
+Opt into v4.0 per chart by adding `smc v4;` at the top of the `.smc` file (v3.2 charts
+stay untouched and byte-identical in `.smcb`):
+```text
+var attempts: u8 = 0;         // ≤ 16 vars (bool, u8, u16, u32, i32); saturating ops
+event sample(mv: i32);        // ≤ 4 fields; external/producer-dispatched only
+action set_pwm(duty: u8);     // ≤ 4 fields; exhaustive pub enum Action
+Try => Backoff : timeout [attempts < 3] / attempts += 1;
+Try => Failed  : timeout [else] / set_pwm(0);
+Active => Active : every 250ms / blink_toggle;   // ≤ 8 concurrent active timers
+```
+- Undeclared boolean guards default safely to `false` under `smc v4;`.
+- Composite-level `after <dur>` survives internal substate transitions until exit.
+- Review **Determinism & Footprint** in Studio / `/compiler` for RTC depth, RAM bytes,
+  and safety advisories (`DEAD_STATE`, `UNHANDLED_FAULT`, `DWELL_NO_TIMEOUT`, etc.).
