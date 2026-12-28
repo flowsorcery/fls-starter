@@ -115,29 +115,21 @@ concern the four-layer architecture.
 | OTA3 | Updates coupled to charger (flash writes at brownout kill images) | Policy in the machine: update state gated on charger | Erasing or programming flash on a weak battery causes brownout corruption and bricks unrecoverable sectors. |
 | OTA4 | Evil-image rollback rehearsed on the bench, on repeat | Scripted test; documented in ship checklist | An unrehearsed rollback path often fails on the first bad production deploy when physical recovery is impossible. |
 
-## SMC DSL v4.0 & Static Diagnostics Notes
+## SMC DSL v4 & Static Diagnostics Notes
 
-All 53 conformance rules above apply unchanged to both SMC DSL v3.2 and opt-in
-**SMC DSL v4.0** (`smc v4;`) charts. When authoring v4 charts, the compiler (`fls-smc-front`)
-additionally enforces these compile-time guarantees at zero runtime cost:
+All 53 conformance rules above apply unchanged to both **SMC DSL v3** and **SMC DSL
+v4** (`smc v4;`) charts. A chart that starts with `smc v4;` is v4; a chart without it
+is v3. What v4 contains is defined in one place, the
+[SMC DSL Specification](https://flowsorcery.com/smc-dsl) (version 4.0, dated
+2026-12-26), which also offers a PDF. This file does not restate it.
 
-- **Explicit mode separation:** v4 constructs (`var`, typed `event`, typed `action`,
-  `[else]`, `every`, variable updates) require `smc v4;` at the top of the file; charts
-  without it stay strictly in v3.2 mode.
-- **Safe guard defaults (under `smc v4;`):** Undeclared boolean guards initialize to
-  `false` across Rust, `.smcb`, and `fls-sim-vm`, preventing silent startup branches.
-- **Bounded static footprint:** Max 16 `var`s, max 4 fields per typed `event`/`action`,
-  max 8 concurrent active timers, compound guard depth ≤ 4, no floats, no loops, no heap.
-- **No `var`/slot shadowing & external-only payloads:** `var` names may not collide with
-  `bind` or sensor slots; payload-bearing `event`s are disallowed in `^raise`, `defer`,
-  and cross-actor Workbench `RouteRule`s in v4.0.
-- **Deterministic timers:** Periodic `every` timers fire at most once per `tick_us` call;
-  simultaneous expirations dispatch earliest-deadline-first, then innermost leaf (`depth`),
-  then declaration order.
-- **Review `AnalysisReport` findings before flashing:** Inspect `DEAD_STATE`,
-  `UNBOUNDED_EVENTLESS_CYCLE`, `DEAD_END_STATE`, `UNHANDLED_FAULT`,
-  `DWELL_NO_TIMEOUT`, and `UNSAFE_V3_GUARD_DEFAULT` in Studio or `/compiler` (see
-  <https://flowsorcery.com/smc-dsl>).
+Two consequences for the rules above:
+
+- **Guard defaults (under `smc v4;`):** an undeclared boolean guard starts `false`,
+  so a v4 chart does not need the hand-written `rt.set_guard(...)` calls at startup
+  that a v3 chart needs for its safety guards.
+- **Review the compiler's findings before flashing:** the Determinism & Footprint
+  panel in Studio and in `/compiler` lists them.
 
 ## Preemptive Execution Tier Rules (Workbench & Multicore)
 
